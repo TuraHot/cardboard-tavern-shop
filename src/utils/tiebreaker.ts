@@ -1,4 +1,4 @@
-import { Match, Player, PlayerStanding } from '../types';
+import { Match, Player, PlayerStanding, Tournament } from '../types';
 
 export interface PlayerStats {
   points: number;
@@ -45,7 +45,7 @@ export function calculateStandings(
     const p2Stats = match.player2_id ? statsMap.get(match.player2_id) : undefined;
 
     // Handle BYE match
-    if (match.is_bye || match.is_Bye || !match.player2_id) {
+    if (match.is_bye || !match.player2_id) {
       if (p1Stats) {
         p1Stats.points += 3;
         p1Stats.totalMatches += 1;
@@ -171,7 +171,7 @@ export function calculateStandings(
     if (Math.abs(omwDiff) > 0.000001) return omwDiff;
     const oomwDiff = b.oomw - a.oomw;
     if (Math.abs(oomwDiff) > 0.000001) return oomwDiff;
-    return a.player.lucky_draw_number - b.player.lucky_draw_number;
+    return (a.player.lucky_draw_number ?? 9999) - (b.player.lucky_draw_number ?? 9999);
   });
 
   // Assign 1-indexed ranks
@@ -188,4 +188,20 @@ export function calculateStandings(
 export function formatRate(val: number): string {
   if (isNaN(val) || val === undefined || val === null) return '0.3300';
   return val.toFixed(4);
+}
+
+export function isRoundFullyCompleted(matches: Match[], roundNumber: number): boolean {
+  if (roundNumber <= 0) return false;
+  const roundMatches = matches.filter((m) => m.round_number === roundNumber);
+  return roundMatches.length > 0 && roundMatches.every((m) => m.status === 'completed');
+}
+
+export function getOfficialMatchesForStandings(
+  tournament: Pick<Tournament, 'status' | 'current_round'>,
+  matches: Match[]
+): Match[] {
+  const roundComplete = isRoundFullyCompleted(matches, tournament.current_round);
+  return tournament.status === 'completed' || roundComplete
+    ? matches.filter((m) => m.round_number <= tournament.current_round)
+    : matches.filter((m) => m.round_number < tournament.current_round);
 }

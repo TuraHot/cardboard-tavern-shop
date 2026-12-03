@@ -42,15 +42,15 @@ export const INITIAL_BOSS_TRANSLATIONS: Record<string, string> = {
   "avantgarda": "อาวากัลด้า",
   "irving": "อาร์วิงก์",
   "seraph snow": "เซรัส ไวท์",
-  "unrivaled brace": "อัลไรวัล บรูซ",
+  "unrivaled bruce": "อัลไรวัล บรูซ",
   "kheios": "คีออส",
   "orfist masques": "ออฟิส มาสก์ส",
   "transrotor": "ทรานซ์โรเตอร์",
   "luquier": "ลูเคียร์",
   "astroea unica": "แอสโทรอา ยูนิก้า",
-  "viamance brace": "เวียร์แมนซ์ บรูซ",
+  "viamance bruce": "เวียร์แมนซ์ บรูซ",
   "drajeweled masques": "ดราจีเวลด์ แมสก์ส",
-  "violence brace": "ไวโอเลนซ์ บรูซ",
+  "violence bruce": "ไวโอเลนซ์ บรูซ",
   "schuldfisher dragon": "ชิลด์ฟิชเชอร์ ดราก้อน",
   "iron anchor resentment dragon": "มังกรสมอเหล็กแห้งความแค้น",
   "hexaorb sorceress": "เฮกซาออร์บ ซอเซอร์เรส",
@@ -87,9 +87,9 @@ export const INITIAL_BOSS_TRANSLATIONS: Record<string, string> = {
   "ominogruzio masques": "อามานะกรูจิโอ แมสก์ส",
   "ominogruzio": "อามานะกรูจิโอ",
   "flagburg dragon": "แฟลกเบิร์ก ดราก้อน",
-  "decay hollow dragom": "มังกรกลวงแห่งการเสื่อมสลาย",
+  "decay hollow dragon": "มังกรกลวงแห่งการเสื่อมสลาย",
   "rorowa": "โรโรวา",
-  "maelstorm": "เมลสตอร์ม",
+  "maelstrom": "เมลสตอร์ม",
   "magnolia masques": "แมกโนเลีย แมสก์ส",
   "zorga masques": "ซอก้า แมสก์ส",
   "mythiarq luluthzul": "มิสทิอาร์ค ลูลูทเอล",
@@ -144,24 +144,40 @@ export function syncBossesFromDb(rows: Array<Pick<BossRow, 'name_en' | 'name_th'
   }
 }
 
-let isAutoFetching = false;
-export async function ensureBossesLoaded() {
-  if (isAutoFetching) return;
-  isAutoFetching = true;
-  try {
-    const { data } = await supabase.from('bosses').select('name_en, name_th');
-    if (data) {
-      syncBossesFromDb(data);
-    }
-  } catch (err) {
-    console.warn('Failed to fetch bosses:', err);
-  } finally {
-    isAutoFetching = false;
-  }
-}
+let cachedBosses: BossRow[] | null = null;
+let inFlightBossesPromise: Promise<BossRow[]> | null = null;
 
-// Auto load bosses on startup
-ensureBossesLoaded();
+export async function ensureBossesLoaded(force = false): Promise<BossRow[]> {
+  if (!force && cachedBosses) {
+    return cachedBosses;
+  }
+  if (!force && inFlightBossesPromise) {
+    return inFlightBossesPromise;
+  }
+
+  inFlightBossesPromise = (async () => {
+    try {
+      const { data, error } = await supabase
+        .from('bosses')
+        .select('*')
+        .order('name_en', { ascending: true });
+      if (error) throw error;
+      if (data) {
+        cachedBosses = data as BossRow[];
+        syncBossesFromDb(cachedBosses);
+        return cachedBosses;
+      }
+      return cachedBosses || [];
+    } catch (err) {
+      console.warn('Failed to fetch bosses:', err);
+      return cachedBosses || [];
+    } finally {
+      inFlightBossesPromise = null;
+    }
+  })();
+
+  return inFlightBossesPromise;
+}
 
 export function getBossThaiName(deckBoss?: string | null): string {
   if (!deckBoss) return '';
@@ -222,15 +238,5 @@ export function getBossEnName(deckBoss?: string | null): string {
 export function isJpFormat(format?: string | null): boolean {
   if (!format) return false;
   return format.toLowerCase().includes('jp');
-}
-
-export function isThFormat(format?: string | null): boolean {
-  if (!format) return false;
-  return format.toLowerCase().includes('th');
-}
-
-export function getBossDisplayName(deckBoss?: string | null, format?: string | null): string {
-  if (!deckBoss) return '';
-  return isJpFormat(format) ? getBossEnName(deckBoss) : getBossThaiName(deckBoss);
 }
 

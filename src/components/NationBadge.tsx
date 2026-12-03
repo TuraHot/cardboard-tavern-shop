@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 import { getNationConfig, hexToRgba } from '../utils/nations';
 import { getBossThaiName, getBossEnName, isJpFormat } from '../utils/bosses';
+import { NationIcon } from './NationIcon';
 
 interface NationBadgeProps {
   nation: string;
@@ -18,23 +19,6 @@ export const NationBadge: React.FC<NationBadgeProps> = ({
   format,
 }) => {
   const config = getNationConfig(nation);
-  const [currentImgSrc, setCurrentImgSrc] = useState<string | undefined>(
-    config.iconUrl || config.fallbackIconUrl
-  );
-  const [hasError, setHasError] = useState(false);
-
-  useEffect(() => {
-    setCurrentImgSrc(config.iconUrl || config.fallbackIconUrl);
-    setHasError(false);
-  }, [config.iconUrl, config.fallbackIconUrl]);
-
-  const handleImgError = () => {
-    if (currentImgSrc !== config.fallbackIconUrl && config.fallbackIconUrl) {
-      setCurrentImgSrc(config.fallbackIconUrl);
-    } else {
-      setHasError(true);
-    }
-  };
 
   const sizeClasses = {
     sm: 'text-[11px] px-2.5 py-0.5 gap-1.5',
@@ -92,17 +76,7 @@ export const NationBadge: React.FC<NationBadgeProps> = ({
         className={`inline-flex items-center font-semibold rounded-md border tracking-wide transition-all backdrop-blur-md ${config.badgeClass} ${sizeClasses}`}
         title={isJP ? `${config.name} (${config.thaiName})` : `${config.thaiName} (${config.name})`}
       >
-        {currentImgSrc && !hasError ? (
-          <img
-            src={currentImgSrc}
-            alt={config.name}
-            className={`${iconSizes} object-contain shrink-0`}
-            loading="eager"
-            onError={handleImgError}
-          />
-        ) : (
-          <span className="text-xs opacity-90">{config.iconSymbol}</span>
-        )}
+        <NationIcon config={config} className={iconSizes} />
         <span>{nationDisplayName}</span>
       </span>
 

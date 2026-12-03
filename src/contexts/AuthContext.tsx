@@ -9,9 +9,10 @@ import React, {
 } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
+import type { Profile } from "../types";
 import { SessionTimeoutModal } from "../components/SessionTimeoutModal";
 
-// 1 hour of inactivity before auto-logout
+// 1 hour of inactivity before auto-logout (Admin only)
 export const IDLE_TIMEOUT_MS = 60 * 60 * 1000;
 // Show warning modal 60 seconds before auto-logout
 export const WARNING_BEFORE_MS = 60 * 1000;
@@ -24,12 +25,22 @@ export const CB_SESSION_COOKIE = "cb_tavern_session_active";
 export interface AuthContextValue {
   session: Session | null;
   user: User | null;
+  profile: Profile | null;
   isAdmin: boolean;
+  isSuperAdmin: boolean;
   loading: boolean;
   isTimeoutWarningOpen: boolean;
   secondsRemaining: number;
   logoutReason: string | null;
   signIn: (email: string, password: string, rememberMe?: boolean) => Promise<void>;
+  signUp: (
+    email: string,
+    password: string,
+    username: string,
+  ) => Promise<{ needsEmailConfirmation: boolean }>;
+  resendConfirmationEmail: (email: string) => Promise<void>;
+  updateProfile: (patch: { username: string; phone?: string | null }) => Promise<Profile>;
+  refreshProfile: () => Promise<void>;
   signOut: (reason?: string) => Promise<void>;
   extendSession: () => void;
   clearLogoutReason: () => void;
@@ -37,11 +48,6 @@ export interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-/**
- * Cookie helpers for Pure Session / Browser-close detection.
- * A cookie without Expires / Max-Age is a session cookie that the browser
- * automatically clears when all browser windows are closed.
- */
 const setSessionCookie = () => {
   if (typeof document === "undefined") return;
   document.cookie = `${CB_SESSION_COOKIE}=1; path=/; SameSite=Lax`;
@@ -76,24 +82,53 @@ const getLastActiveTime = (): number => {
  * Admin role is read from `app_metadata.role` which can only be set server-side
  * (SQL / service role), so regular users cannot promote themselves.
  */
-const checkIsAdmin = (user: User | null | undefined): boolean =>
-  user?.app_metadata?.role === "admin";
+const checkIsSuperAdmin = (user: User | null | undefined): boolean =>
+  user?.app_metadata?.role === "superadmin";
+
+const checkIsAdmin = (user: User | null | undefined): boolean => {
+  const role = user?.app_metadata?.role;
+  return role === "admin" || role === "superadmin";
+};
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const [session, setSession] = useState<Session | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Idle timeout state
   const [isTimeoutWarningOpen, setIsTimeoutWarningOpen] = useState(false);
   const [secondsRemaining, setSecondsRemaining] = useState(60);
 
-  // Logout reason for notifying user (e.g. 'idle_timeout' | 'browser_closed')
   const [logoutReason, setLogoutReason] = useState<string | null>(() => {
     if (typeof window === "undefined") return null;
     return sessionStorage.getItem(CB_LOGOUT_REASON_KEY);
   });
+
+  const fetchProfile = useCallback(async (userId: string) => {
+    try {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("*")
+        .eq("id", userId)
+        .maybeSingle();
+
+      if (!error) {
+        setProfile((data as Profile | null) ?? null);
+      }
+    } catch {
+      // Silently ignore if profiles table isn't migrated yet
+    }
+  }, []);
+
+  const refreshProfile = useCallback(async () => {
+    const userId = session?.user?.id;
+    if (!userId) {
+      setProfile(null);
+      return;
+    }
+    await fetchProfile(userId);
+  }, [session?.user?.id, fetchProfile]);
 
   const clearLogoutReason = useCallback(() => {
     if (typeof window !== "undefined") {
@@ -102,33 +137,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setLogoutReason(null);
   }, []);
 
-  const signOut = useCallback(
-    async (reason?: string) => {
-      const validReason = typeof reason === "string" ? reason : undefined;
-      if (typeof window !== "undefined") {
-        if (validReason) {
-          sessionStorage.setItem(CB_LOGOUT_REASON_KEY, validReason);
-          setLogoutReason(validReason);
-        } else {
-          sessionStorage.removeItem(CB_LOGOUT_REASON_KEY);
-          setLogoutReason(null);
-        }
-        localStorage.removeItem(CB_LAST_ACTIVE_KEY);
-        clearSessionCookie();
+  const signOut = useCallback(async (reason?: string) => {
+    const validReason = typeof reason === "string" ? reason : undefined;
+    if (typeof window !== "undefined") {
+      if (validReason) {
+        sessionStorage.setItem(CB_LOGOUT_REASON_KEY, validReason);
+        setLogoutReason(validReason);
+      } else {
+        sessionStorage.removeItem(CB_LOGOUT_REASON_KEY);
+        setLogoutReason(null);
       }
-      setIsTimeoutWarningOpen(false);
+      localStorage.removeItem(CB_LAST_ACTIVE_KEY);
+      clearSessionCookie();
+    }
+    setIsTimeoutWarningOpen(false);
+    setProfile(null);
 
-      try {
-        await supabase.auth.signOut();
-      } catch (err) {
-        console.error("Sign out error", err);
-      }
-    },
-    [],
-  );
+    try {
+      await supabase.auth.signOut();
+    } catch (err) {
+      console.error("Sign out error", err);
+    }
+  }, []);
 
   const signIn = useCallback(
-    async (email: string, password: string, rememberMe = false) => {
+    async (email: string, password: string, rememberMe = true) => {
       const { error } = await supabase.auth.signInWithPassword({
         email,
         password,
@@ -151,6 +184,81 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     [],
   );
 
+  const signUp = useCallback(
+    async (email: string, password: string, username: string) => {
+      const cleanUsername = username.trim();
+      const emailRedirectTo =
+        typeof window !== "undefined" ? `${window.location.origin}/login` : undefined;
+
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(),
+        password,
+        options: {
+          data: { username: cleanUsername },
+          emailRedirectTo,
+        },
+      });
+      if (error) throw error;
+
+      if (
+        data.user &&
+        Array.isArray(data.user.identities) &&
+        data.user.identities.length === 0
+      ) {
+        throw new Error(
+          "อีเมลนี้ถูกใช้งานแล้ว กรุณาเข้าสู่ระบบหรือตรวจสอบกล่องจดหมาย",
+        );
+      }
+
+      return { needsEmailConfirmation: !data.session };
+    },
+    [],
+  );
+
+  const resendConfirmationEmail = useCallback(async (email: string) => {
+    const emailRedirectTo =
+      typeof window !== "undefined" ? `${window.location.origin}/login` : undefined;
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: email.trim(),
+      options: { emailRedirectTo },
+    });
+    if (error) throw error;
+  }, []);
+
+  const updateProfile = useCallback(
+    async (patch: {
+      username: string;
+      phone?: string | null;
+    }): Promise<Profile> => {
+      const userId = session?.user?.id;
+      if (!userId) throw new Error("กรุณาเข้าสู่ระบบ");
+
+      const cleanUsername = patch.username.trim();
+      if (!cleanUsername) throw new Error("กรุณาระบุชื่อผู้เล่น (Username)");
+
+      const { data, error } = await supabase
+        .from("profiles")
+        .upsert(
+          {
+            id: userId,
+            username: cleanUsername,
+            phone: patch.phone?.trim() || null,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "id" },
+        )
+        .select()
+        .single();
+
+      if (error) throw error;
+      const saved = data as Profile;
+      setProfile(saved);
+      return saved;
+    },
+    [session?.user?.id],
+  );
+
   const extendSession = useCallback(() => {
     recordActivity();
     setIsTimeoutWarningOpen(false);
@@ -165,56 +273,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         setLoading(false);
 
         if (newSession?.user) {
-          // If we just received an active session, ensure last active is recorded
           const existingLastActive = localStorage.getItem(CB_LAST_ACTIVE_KEY);
           if (!existingLastActive) {
             recordActivity();
           }
+          void fetchProfile(newSession.user.id);
+        } else {
+          setProfile(null);
         }
       },
     );
     return () => listener.subscription.unsubscribe();
-  }, []);
+  }, [fetchProfile]);
 
-  // Initial check on mount: Browser close & Inactivity validation
+  // Initial check on mount: Browser close & Inactivity validation (Admin accounts only)
   useEffect(() => {
     if (loading) return;
-    if (!session?.user) return;
+    if (!session?.user || !checkIsAdmin(session.user)) return;
 
-    // 1. Check "Remember Me = false" and session cookie
     const rememberMe = localStorage.getItem(CB_REMEMBER_ME_KEY);
-    if (rememberMe === "false") {
-      if (!hasSessionCookie()) {
-        // Browser was closed! Automatically sign out
-        signOut("browser_closed");
-        return;
-      }
+    if (rememberMe === "false" && !hasSessionCookie()) {
+      signOut("browser_closed");
+      return;
     }
 
-    // 2. Check if already inactive past IDLE_TIMEOUT_MS
     const lastActive = getLastActiveTime();
-    const elapsed = Date.now() - lastActive;
-    if (elapsed >= IDLE_TIMEOUT_MS) {
+    if (Date.now() - lastActive >= IDLE_TIMEOUT_MS) {
       signOut("idle_timeout");
     }
   }, [loading, session, signOut]);
 
-  // Keep ref for warning open state to avoid closure staleness in listeners
   const isWarningOpenRef = useRef(isTimeoutWarningOpen);
-  isWarningOpenRef.current = isTimeoutWarningOpen;
-
-  // Activity tracking and Inactivity timer (runs only when user is logged in)
   useEffect(() => {
-    if (!session?.user) {
+    isWarningOpenRef.current = isTimeoutWarningOpen;
+  }, [isTimeoutWarningOpen]);
+
+  // Activity tracking and Inactivity timer (runs only when an Admin is logged in)
+  useEffect(() => {
+    if (!session?.user || !checkIsAdmin(session.user)) {
       setIsTimeoutWarningOpen(false);
       return;
     }
 
-    // Throttle user activity recording to avoid excessive localStorage writes (at most once every 5s)
     let lastRecorded = 0;
     const handleUserActivity = () => {
-      // If the timeout warning modal is currently shown, do NOT auto-reset from passive mouse movement
-      // User must explicitly click "ใช้งานต่อ" or press keyboard to dismiss modal
       if (isWarningOpenRef.current) return;
 
       const now = Date.now();
@@ -237,19 +339,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       window.addEventListener(ev, handleUserActivity, { passive: true }),
     );
 
-    // Cross-tab synchronization via storage event
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === CB_LAST_ACTIVE_KEY) {
-        // Another tab was active! Reset warning modal
         setIsTimeoutWarningOpen(false);
       } else if (e.key === CB_LOGOUT_REASON_KEY && e.newValue) {
-        // Another tab logged out
         setLogoutReason(e.newValue);
       }
     };
     window.addEventListener("storage", handleStorageChange);
 
-    // Visibility / focus listener: Catch laptop sleep / background tab resume
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === "visible") {
         const last = getLastActiveTime();
@@ -257,7 +355,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         if (elapsed >= IDLE_TIMEOUT_MS) {
           signOut("idle_timeout");
         } else if (elapsed >= IDLE_TIMEOUT_MS - WARNING_BEFORE_MS) {
-          const remainingSec = Math.max(1, Math.ceil((IDLE_TIMEOUT_MS - elapsed) / 1000));
+          const remainingSec = Math.max(
+            1,
+            Math.ceil((IDLE_TIMEOUT_MS - elapsed) / 1000),
+          );
           setSecondsRemaining(remainingSec);
           setIsTimeoutWarningOpen(true);
         }
@@ -266,7 +367,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     document.addEventListener("visibilitychange", handleVisibilityOrFocus);
     window.addEventListener("focus", handleVisibilityOrFocus);
 
-    // 1-second interval to check elapsed idle time
     const timerInterval = setInterval(() => {
       const last = getLastActiveTime();
       const elapsed = Date.now() - last;
@@ -293,38 +393,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     };
   }, [session, signOut]);
 
-  // Memoize context value
   const value = useMemo<AuthContextValue>(() => {
     const user = session?.user ?? null;
     return {
       session,
       user,
+      profile,
       isAdmin: checkIsAdmin(user),
+      isSuperAdmin: checkIsSuperAdmin(user),
       loading,
       isTimeoutWarningOpen,
       secondsRemaining,
       logoutReason,
       signIn,
+      signUp,
+      resendConfirmationEmail,
+      updateProfile,
+      refreshProfile,
       signOut,
       extendSession,
       clearLogoutReason,
     };
   }, [
     session,
+    profile,
     loading,
     isTimeoutWarningOpen,
     secondsRemaining,
     logoutReason,
     signIn,
+    signUp,
+    resendConfirmationEmail,
+    updateProfile,
+    refreshProfile,
     signOut,
     extendSession,
     clearLogoutReason,
   ]);
 
+  const adminLoggedIn = Boolean(session?.user && checkIsAdmin(session.user));
+
   return (
     <AuthContext.Provider value={value}>
       {children}
-      {session?.user && (
+      {adminLoggedIn && (
         <SessionTimeoutModal
           isOpen={isTimeoutWarningOpen}
           secondsRemaining={secondsRemaining}

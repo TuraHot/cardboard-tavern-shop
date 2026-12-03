@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, Trash2, X } from 'lucide-react';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 
 export interface ConfirmModalProps {
   isOpen: boolean;
@@ -30,6 +31,8 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   isLoading = false,
   children,
 }) => {
+  useEscapeKey(isOpen && !isLoading, onClose);
+
   if (!isOpen) return null;
 
   const variantStyles = {

@@ -3,6 +3,16 @@ import { formatRate } from './tiebreaker';
 import { getNationConfig } from './nations';
 import { getBossThaiName, getBossEnName, isJpFormat } from './bosses';
 
+export function escapeHtml(value: string | number | null | undefined): string {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 interface ExportPairingsOptions {
   tournament: Tournament;
   roundNumber: number;
@@ -326,6 +336,7 @@ function openPrintWindow(title: string, htmlContent: string) {
     // Fallback: open in new window
     const newWindow = window.open('', '_blank');
     if (newWindow) {
+      newWindow.opener = null;
       newWindow.document.write(htmlContent);
       newWindow.document.title = title;
       newWindow.document.close();
@@ -376,20 +387,20 @@ export function exportPairingsPdf({
     .map((m) => {
       const p1 = playerMap.get(m.player1_id);
       const p2 = m.player2_id ? playerMap.get(m.player2_id) : null;
-      const isBye = m.is_bye || m.is_Bye || !p2;
+      const isBye = m.is_bye || !p2;
 
       return `
         <tr>
           <td class="text-center table-num">${m.table_number}</td>
           <td>
-            <span class="player-name">${p1?.name ?? 'ไม่พบข้อมูล'}</span>
+            <span class="player-name">${escapeHtml(p1?.name ?? 'ไม่พบข้อมูล')}</span>
           </td>
           <td class="text-center vs-badge">VS</td>
           <td>
             ${
               isBye
                 ? '<span class="bye-badge">ชนะบาย (BYE)</span>'
-                : `<span class="player-name">${p2?.name ?? 'ไม่พบข้อมูล'}</span>`
+                : `<span class="player-name">${escapeHtml(p2?.name ?? 'ไม่พบข้อมูล')}</span>`
             }
           </td>
         </tr>
@@ -397,12 +408,15 @@ export function exportPairingsPdf({
     })
     .join('');
 
+  const safeTournamentName = escapeHtml(tournament.name);
+  const safeFormat = escapeHtml(tournament.format);
+
   const htmlContent = `
     <!DOCTYPE html>
     <html lang="th">
     <head>
       <meta charset="UTF-8">
-      <title>ตารางคู่แข่งขันรอบที่ ${roundNumber} - ${tournament.name}</title>
+      <title>ตารางคู่แข่งขันรอบที่ ${roundNumber} - ${safeTournamentName}</title>
       <style>${getBaseStyles()}</style>
     </head>
     <body>
@@ -417,13 +431,13 @@ export function exportPairingsPdf({
       <div class="header">
         <div>
           <div class="brand">Cardboard Tavern TCG</div>
-          <h1 class="tournament-title">${tournament.name}</h1>
+          <h1 class="tournament-title">${safeTournamentName}</h1>
           <div class="subtitle">⚔️ ตารางจับคู่แข่งขัน — รอบที่ ${roundNumber}</div>
         </div>
         <div class="meta-box">
-          <div>รูปแบบ: <strong>${tournament.format}</strong></div>
+          <div>รูปแบบ: <strong>${safeFormat}</strong></div>
           <div>คู่แข่งขันทั้งหมด: <strong>${sortedMatches.length} คู่</strong></div>
-          <div>วันที่พิมพ์: <strong>${nowStr}</strong></div>
+          <div>วันที่พิมพ์: <strong>${escapeHtml(nowStr)}</strong></div>
         </div>
       </div>
 
@@ -495,11 +509,11 @@ export function exportStandingsPdf({
           <td class="text-center rank-cell">${medalStr}${rank}</td>
           <td>
             <span class="player-name">
-              ${p.name}
+              ${escapeHtml(p.name)}
               ${isDropped ? '<span class="dropped-text">[ดรอป]</span>' : ''}
             </span>
           </td>
-          <td style="color:#475569; font-size:11px;">${deckStr}</td>
+          <td style="color:#475569; font-size:11px;">${escapeHtml(deckStr)}</td>
           <td class="text-center font-bold" style="font-size:13px; font-family:'Inter', monospace; color:#0f172a;">${s.points}</td>
           <td class="text-center" style="font-family:'Inter', monospace;">${totalWins}-${s.losses}</td>
           <td class="text-center" style="font-family:'Inter', monospace; color:#475569;">${formatRate(s.omw)}</td>
@@ -509,12 +523,15 @@ export function exportStandingsPdf({
     })
     .join('');
 
+  const safeTournamentName = escapeHtml(tournament.name);
+  const safeFormat = escapeHtml(tournament.format);
+
   const htmlContent = `
     <!DOCTYPE html>
     <html lang="th">
     <head>
       <meta charset="UTF-8">
-      <title>ตารางคะแนน - ${tournament.name}</title>
+      <title>ตารางคะแนน - ${safeTournamentName}</title>
       <style>${getBaseStyles()}</style>
     </head>
     <body>
@@ -529,14 +546,14 @@ export function exportStandingsPdf({
       <div class="header">
         <div>
           <div class="brand">Cardboard Tavern TCG</div>
-          <h1 class="tournament-title">${tournament.name}</h1>
+          <h1 class="tournament-title">${safeTournamentName}</h1>
           <div class="subtitle">🏆 ตารางคะแนนและอันดับการแข่งขัน (Standings)</div>
         </div>
         <div class="meta-box">
-          <div>รูปแบบ: <strong>${tournament.format}</strong></div>
+          <div>รูปแบบ: <strong>${safeFormat}</strong></div>
           <div>รอบปัจจุบัน: <strong>รอบที่ ${tournament.current_round} / ${tournament.max_rounds}</strong></div>
           <div>ผู้เล่นทั้งหมด: <strong>${standings.length} คน</strong></div>
-          <div>วันที่พิมพ์: <strong>${nowStr}</strong></div>
+          <div>วันที่พิมพ์: <strong>${escapeHtml(nowStr)}</strong></div>
         </div>
       </div>
 

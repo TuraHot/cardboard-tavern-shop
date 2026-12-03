@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Player } from '../types';
-import { motion } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import { Sparkles, Trophy, X, Filter, RotateCw, CheckCircle, UserCheck, RotateCcw } from 'lucide-react';
 import { sounds } from '../utils/audio';
 import { NationBadge } from './NationBadge';
 import { ConfirmModal } from './ConfirmModal';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 
 interface LuckyDrawModalProps {
   isOpen: boolean;
@@ -29,12 +29,26 @@ export const LuckyDrawModal: React.FC<LuckyDrawModalProps> = ({
   const [currentDisplayPlayer, setCurrentDisplayPlayer] = useState<Player | null>(null);
   const [isResetConfirmOpen, setIsResetConfirmOpen] = useState(false);
 
+  const spinTimeoutRef = useRef<number | null>(null);
+  const confettiTimeoutRef = useRef<number | null>(null);
+
+  const clearTimers = () => {
+    if (spinTimeoutRef.current !== null) {
+      window.clearTimeout(spinTimeoutRef.current);
+      spinTimeoutRef.current = null;
+    }
+    if (confettiTimeoutRef.current !== null) {
+      window.clearTimeout(confettiTimeoutRef.current);
+      confettiTimeoutRef.current = null;
+    }
+  };
+
   const storageKey = tournamentId
     ? `cardboard_tavern_luckydraw_${tournamentId}`
     : null;
 
   const [drawHistory, setDrawHistory] = useState<Player[]>(() => {
-    if (typeof window === "undefined" || !storageKey) return [];
+    if (typeof window === 'undefined' || !storageKey) return [];
     try {
       const saved = localStorage.getItem(storageKey);
       return saved ? JSON.parse(saved) : [];
@@ -43,9 +57,14 @@ export const LuckyDrawModal: React.FC<LuckyDrawModalProps> = ({
     }
   });
 
-  // Re-sync with localStorage if tournamentId or isOpen changes
+  // Re-sync with localStorage if tournamentId or isOpen changes; clean up timers on close/unmount
   useEffect(() => {
-    if (!storageKey || !isOpen) return;
+    if (!isOpen) {
+      clearTimers();
+      setIsSpinning(false);
+      return;
+    }
+    if (!storageKey) return;
     try {
       const saved = localStorage.getItem(storageKey);
       if (saved) {
@@ -56,7 +75,14 @@ export const LuckyDrawModal: React.FC<LuckyDrawModalProps> = ({
     }
   }, [storageKey, isOpen]);
 
-  // Persist history changes to localStorage
+  useEffect(() => {
+    return () => {
+      clearTimers();
+    };
+  }, []);
+
+  useEscapeKey(isOpen && !isSpinning && !isResetConfirmOpen, onClose);
+
   const updateDrawHistory = (updater: (prev: Player[]) => Player[]) => {
     setDrawHistory((prev) => {
       const next = updater(prev);
@@ -71,7 +97,6 @@ export const LuckyDrawModal: React.FC<LuckyDrawModalProps> = ({
     });
   };
 
-  // Exclude previous winners if option is active
   const previousWinnerIds = new Set(drawHistory.map((p) => p.id));
 
   const eligiblePlayers = players.filter((p) => {
@@ -88,7 +113,7 @@ export const LuckyDrawModal: React.FC<LuckyDrawModalProps> = ({
       colors: ['#22d3ee', '#fbbf24', '#34d399', '#f472b6', '#ef4444', '#818cf8'],
     });
 
-    setTimeout(() => {
+    confettiTimeoutRef.current = window.setTimeout(() => {
       confetti({
         particleCount: 60,
         angle: 60,
@@ -101,16 +126,17 @@ export const LuckyDrawModal: React.FC<LuckyDrawModalProps> = ({
         spread: 55,
         origin: { x: 1 },
       });
+      confettiTimeoutRef.current = null;
     }, 250);
   };
 
   const handleStartSpin = () => {
     if (eligiblePlayers.length === 0 || isSpinning) return;
 
+    clearTimers();
     setIsSpinning(true);
     setWinner(null);
 
-    // Spin duration and speed ramp
     let counter = 0;
     const totalTicks = 35;
     let currentSpeed = 50;
@@ -123,13 +149,12 @@ export const LuckyDrawModal: React.FC<LuckyDrawModalProps> = ({
       sounds.tick();
 
       if (counter < totalTicks) {
-        // Slow down gradually
         if (counter > 20) {
           currentSpeed += 20;
         }
-        setTimeout(tick, currentSpeed);
+        spinTimeoutRef.current = window.setTimeout(tick, currentSpeed);
       } else {
-        // Final winner
+        spinTimeoutRef.current = null;
         setIsSpinning(false);
         setWinner(chosen);
         updateDrawHistory((prev) => [chosen, ...prev.filter((p) => p.id !== chosen.id)]);
@@ -251,19 +276,15 @@ export const LuckyDrawModal: React.FC<LuckyDrawModalProps> = ({
 
         {/* Display / Slot Machine Area */}
         <div className="relative my-4 p-8 rounded-2xl bg-gradient-to-b from-gray-900 to-gray-950 border border-cyan-500/40 shadow-inner flex flex-col items-center justify-center min-h-[220px] overflow-hidden">
-          {/* Animated decorative glow rings */}
           <div className="absolute inset-0 bg-radial from-cyan-500/10 via-transparent to-transparent pointer-events-none" />
 
           {currentDisplayPlayer || winner ? (
-            <motion.div
+            <div
               key={winner ? winner.id : currentDisplayPlayer?.id}
-              initial={{ scale: 0.85, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ type: 'spring', damping: 15 }}
-              className="flex flex-col items-center text-center z-10"
+              className="flex flex-col items-center text-center z-10 transition-transform duration-150"
             >
               <div className="inline-flex items-center gap-2 px-4 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-mono text-xl sm:text-2xl font-black mb-3">
-                🍀 หมายเลข #{winner ? winner.lucky_draw_number : currentDisplayPlayer?.lucky_draw_number}
+                🍀 หมายเลข #{(winner ? winner.lucky_draw_number : currentDisplayPlayer?.lucky_draw_number) ?? '-'}
               </div>
 
               <div className="text-3xl sm:text-4xl font-black text-white tracking-wide mb-2">
@@ -280,16 +301,12 @@ export const LuckyDrawModal: React.FC<LuckyDrawModalProps> = ({
               </div>
 
               {winner && (
-                <motion.div
-                  initial={{ y: 10, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  className="mt-4 flex items-center gap-2 text-amber-300 font-bold text-sm bg-amber-500/20 px-3 py-1 rounded-full border border-amber-500/30"
-                >
+                <div className="mt-4 flex items-center gap-2 text-amber-300 font-bold text-sm bg-amber-500/20 px-3 py-1 rounded-full border border-amber-500/30 animate-pulse">
                   <Trophy className="w-4 h-4 text-amber-400" />
                   <span>ขอแสดงความยินดีด้วยครับ! (รางวัลที่ #{drawHistory.length})</span>
-                </motion.div>
+                </div>
               )}
-            </motion.div>
+            </div>
           ) : isAllDrawn ? (
             <div className="text-center z-10 p-4">
               <Trophy className="w-12 h-12 mx-auto mb-2 text-amber-400 animate-bounce" />
@@ -373,7 +390,7 @@ export const LuckyDrawModal: React.FC<LuckyDrawModalProps> = ({
                   </span>
                   <CheckCircle className="w-3.5 h-3.5 text-emerald-400" />
                   <span>
-                    🍀 #{p.lucky_draw_number} {p.name}
+                    🍀 #{p.lucky_draw_number ?? '-'} {p.name}
                   </span>
                   <button
                     type="button"

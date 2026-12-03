@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { QRCodeCanvas } from "qrcode.react";
 import { Tournament } from "../types";
 import { sounds } from "../utils/audio";
+import { useEscapeKey } from "../hooks/useEscapeKey";
 import {
   Share2,
   Copy,
@@ -26,16 +27,17 @@ export const ShareTournamentModal: React.FC<ShareTournamentModalProps> = ({
   isAdmin = false,
 }) => {
   const [copied, setCopied] = useState(false);
+  const copyTimeoutRef = useRef<number | null>(null);
 
-  // Close on Escape key
+  useEscapeKey(isOpen, onClose);
+
   useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+    return () => {
+      if (copyTimeoutRef.current !== null) {
+        clearTimeout(copyTimeoutRef.current);
+      }
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, []);
 
   if (!isOpen) return null;
 
@@ -60,7 +62,13 @@ export const ShareTournamentModal: React.FC<ShareTournamentModalProps> = ({
       }
       sounds.tick();
       setCopied(true);
-      setTimeout(() => setCopied(false), 2200);
+      if (copyTimeoutRef.current !== null) {
+        clearTimeout(copyTimeoutRef.current);
+      }
+      copyTimeoutRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copyTimeoutRef.current = null;
+      }, 2200);
     } catch (err) {
       console.error("Copy failed:", err);
     }

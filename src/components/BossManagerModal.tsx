@@ -3,6 +3,9 @@ import { X, Plus, Trash2, Shield, Loader2 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { NationRow, BossRow } from "../types";
 import { ConfirmModal } from "./ConfirmModal";
+import { useToast } from "../contexts/ToastContext";
+import { getErrorMessage } from "../utils/errors";
+import { useEscapeKey } from "../hooks/useEscapeKey";
 
 interface BossManagerModalProps {
   isOpen: boolean;
@@ -19,6 +22,7 @@ export const BossManagerModal: React.FC<BossManagerModalProps> = ({
   bosses,
   onRefresh,
 }) => {
+  const toast = useToast();
   const [selectedNationId, setSelectedNationId] = useState<string>(
     nations[0]?.id || ""
   );
@@ -27,6 +31,8 @@ export const BossManagerModal: React.FC<BossManagerModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [bossToDelete, setBossToDelete] = useState<BossRow | null>(null);
   const [isDeletingBoss, setIsDeletingBoss] = useState(false);
+
+  useEscapeKey(isOpen && !loading && !bossToDelete, onClose);
 
   if (!isOpen) return null;
 
@@ -50,9 +56,10 @@ export const BossManagerModal: React.FC<BossManagerModalProps> = ({
     if (!error) {
       setNameEn("");
       setNameTh("");
+      toast.success("เพิ่มแวนการ์ดหลักเรียบร้อยแล้ว");
       onRefresh();
     } else {
-      alert("เกิดข้อผิดพลาดในการเพิ่มแวนการ์ดหลัก: " + error.message);
+      toast.error("เกิดข้อผิดพลาดในการเพิ่มแวนการ์ดหลัก: " + error.message);
     }
   };
 
@@ -66,16 +73,22 @@ export const BossManagerModal: React.FC<BossManagerModalProps> = ({
         .eq("id", bossToDelete.id);
       if (error) throw error;
       setBossToDelete(null);
+      toast.success("ลบแวนการ์ดหลักเรียบร้อยแล้ว");
       onRefresh();
-    } catch (err: any) {
-      alert("ไม่สามารถลบแวนการ์ดหลักได้: " + (err.message || ""));
+    } catch (err: unknown) {
+      toast.error("ไม่สามารถลบแวนการ์ดหลักได้: " + getErrorMessage(err));
     } finally {
       setIsDeletingBoss(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !loading && !bossToDelete) onClose();
+      }}
+    >
       <div className="bg-gray-900 border border-white/10 rounded-2xl max-w-lg w-full p-6 shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between mb-4">

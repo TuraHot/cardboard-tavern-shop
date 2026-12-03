@@ -1,6 +1,7 @@
 import React from "react";
 import { Navigate, useParams } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
+import { PageLoader } from "./PageLoader";
 
 /**
  * Guards admin-only routes. Non-admin visitors are redirected to the
@@ -13,11 +14,7 @@ export const AdminRoute: React.FC<{ children: React.ReactElement }> = ({
   const { id } = useParams<{ id: string }>();
 
   if (loading) {
-    return (
-      <div className="min-h-screen bg-[#06080d] flex items-center justify-center">
-        <div className="w-10 h-10 border-2 border-amber-500/20 border-t-amber-500 rounded-full animate-spin" />
-      </div>
-    );
+    return <PageLoader />;
   }
 
   if (!isAdmin) {

@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Clock, ShieldAlert, RotateCcw, LogOut, Loader2 } from 'lucide-react';
+import { IDLE_TIMEOUT_MS } from '../contexts/AuthContext';
 
 interface SessionTimeoutModalProps {
   isOpen: boolean;
@@ -23,17 +24,17 @@ export const SessionTimeoutModal: React.FC<SessionTimeoutModalProps> = ({
     }
   }, [isOpen]);
 
-  const handleExtend = () => {
+  const handleExtend = useCallback(() => {
     if (pendingAction) return;
     setPendingAction('extend');
     onExtend();
-  };
+  }, [pendingAction, onExtend]);
 
-  const handleSignOut = () => {
+  const handleSignOut = useCallback(() => {
     if (pendingAction) return;
     setPendingAction('signout');
     onSignOut();
-  };
+  }, [pendingAction, onSignOut]);
 
   // Allow pressing Enter or Space to quickly extend session, Esc to sign out
   useEffect(() => {
@@ -51,7 +52,7 @@ export const SessionTimeoutModal: React.FC<SessionTimeoutModalProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, pendingAction]);
+  }, [isOpen, pendingAction, handleExtend, handleSignOut]);
 
   if (!isOpen) return null;
 
@@ -115,7 +116,7 @@ export const SessionTimeoutModal: React.FC<SessionTimeoutModalProps> = ({
 
           <p className="text-[11px] text-gray-500 mb-6">
             กดปุ่ม <span className="text-amber-300 font-semibold">"ใช้งานต่อ"</span>{' '}
-            เพื่อรีเซ็ตเวลานับถอยหลัง 15 นาที หรือกดปุ่ม Enter/Space บนคีย์บอร์ด
+            เพื่อรีเซ็ตเวลานับถอยหลัง {Math.round(IDLE_TIMEOUT_MS / 60000)} นาที หรือกดปุ่ม Enter/Space บนคีย์บอร์ด
           </p>
 
           {/* Action buttons */}

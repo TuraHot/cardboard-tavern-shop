@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Clock, Play, Pause, AlertCircle, Volume2, VolumeX, FastForward } from 'lucide-react';
 import { sounds } from '../utils/audio';
+import { getCachedClockOffsetMs, getServerClockOffsetMs } from '../utils/serverTime';
 
 export interface CountdownTimerProps {
   timerEndsAt: string | null;
@@ -33,9 +34,13 @@ export const CountdownTimer: React.FC<CountdownTimerProps> = ({
   const isPrepPhase =
     timerPausedRemainingSeconds !== null && timerPausedRemainingSeconds < 0;
 
+  const clockOffsetRef = useRef<number>(getCachedClockOffsetMs());
+
   const [remainingSeconds, setRemainingSeconds] = useState<number>(() => {
     if (timerEndsAt) {
-      const diff = Math.floor((new Date(timerEndsAt).getTime() - Date.now()) / 1000);
+      const diff = Math.floor(
+        (new Date(timerEndsAt).getTime() - (Date.now() + getCachedClockOffsetMs())) / 1000
+      );
       return Math.max(0, diff);
     }
     if (timerPausedRemainingSeconds !== null) {
@@ -50,9 +55,12 @@ export const CountdownTimer: React.FC<CountdownTimerProps> = ({
   const [isMuted, setIsMuted] = useState<boolean>(() => sounds.isMuted());
 
   useEffect(() => {
+    let active = true;
     const calculateRemaining = () => {
       if (timerEndsAt) {
-        const diff = Math.floor((new Date(timerEndsAt).getTime() - Date.now()) / 1000);
+        const diff = Math.floor(
+          (new Date(timerEndsAt).getTime() - (Date.now() + clockOffsetRef.current)) / 1000
+        );
         const sec = Math.max(0, diff);
         setRemainingSeconds(sec);
 
@@ -72,12 +80,24 @@ export const CountdownTimer: React.FC<CountdownTimerProps> = ({
       }
     };
 
+    getServerClockOffsetMs().then((offset) => {
+      if (!active) return;
+      clockOffsetRef.current = offset;
+      calculateRemaining();
+    });
+
     calculateRemaining();
 
     if (isRunning) {
       const interval = setInterval(calculateRemaining, 1000);
-      return () => clearInterval(interval);
+      return () => {
+        active = false;
+        clearInterval(interval);
+      };
     }
+    return () => {
+      active = false;
+    };
   }, [
     timerEndsAt,
     timerPausedRemainingSeconds,
@@ -251,7 +271,7 @@ export const CountdownTimer: React.FC<CountdownTimerProps> = ({
             {formattedTime}
           </span>
           {isPrepPhase && (
-            <span className="text-[9px] px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-bold uppercase tracking-wider">
+            <span className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 font-bold uppercase tracking-wider">
               เตรียมตัว
             </span>
           )}

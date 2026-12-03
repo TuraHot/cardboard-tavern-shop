@@ -1,6 +1,7 @@
 /.env
 /.vscode
 /dist
+/tsconfig.tsbuildinfo
 /vanguard_tournament_specification_for_ai_agent.md
 /node_modules
 # Plaintext credentials - never commit

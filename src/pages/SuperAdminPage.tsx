@@ -1,7 +1,16 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../contexts/AuthContext";
+import { useToast } from "../contexts/ToastContext";
+import { ConfirmModal } from "../components/ConfirmModal";
+import { SuperAdminRowModal } from "../components/superadmin/SuperAdminRowModal";
+import {
+  TABLE_CONFIGS,
+  TableName,
+} from "../components/superadmin/tableConfigs";
+import { useEscapeKey } from "../hooks/useEscapeKey";
+import { getErrorMessage } from "../utils/errors";
 import { sounds } from "../utils/audio";
 import {
   Database,
@@ -11,7 +20,7 @@ import {
   Search,
   RefreshCw,
   Download,
-  Lock,
+  LogOut,
   X,
   ChevronLeft,
   ChevronRight,
@@ -19,165 +28,63 @@ import {
   Code,
   AlertTriangle,
   Home,
-  CheckCircle,
 } from "lucide-react";
 
-type TableName = "tournaments" | "players" | "matches" | "nations" | "bosses";
-
-interface TableConfig {
-  name: TableName;
-  label: string;
-  icon: string;
-  primaryKey: string;
-  columns: {
-    key: string;
-    label: string;
-    type: "text" | "number" | "boolean" | "datetime" | "textarea" | "select";
-    options?: string[];
-  }[];
-}
-
-const TABLE_CONFIGS: Record<TableName, TableConfig> = {
-  tournaments: {
-    name: "tournaments",
-    label: "การแข่งขัน (Tournaments)",
-    icon: "🏆",
-    primaryKey: "id",
-    columns: [
-      { key: "id", label: "ID (UUID)", type: "text" },
-      { key: "name", label: "ชื่อการแข่งขัน", type: "text" },
-      {
-        key: "format",
-        label: "รูปแบบ (Format)",
-        type: "select",
-        options: ["Standard TH", "Standard JP", "Premium TH", "V-Premium", "Standard", "Premium"],
-      },
-      {
-        key: "status",
-        label: "สถานะ",
-        type: "select",
-        options: ["registering", "ongoing", "completed"],
-      },
-      { key: "current_round", label: "รอบปัจจุบัน", type: "number" },
-      { key: "max_rounds", label: "รอบสูงสุด", type: "number" },
-      { key: "round_duration_minutes", label: "เวลาต่อรอบ (นาที)", type: "number" },
-      { key: "max_players", label: "ความจุผู้เล่นสูงสุด", type: "number" },
-      { key: "entry_fee", label: "ค่าสมัคร (บาท)", type: "number" },
-      { key: "store_name", label: "ชื่อร้าน", type: "text" },
-      { key: "location", label: "สถานที่", type: "text" },
-      { key: "banner_url", label: "URL รูปแบนเนอร์", type: "text" },
-      { key: "description", label: "รายละเอียด / ของรางวัล", type: "textarea" },
-      { key: "timer_ends_at", label: "เวลาสิ้นสุด (ISO)", type: "datetime" },
-      { key: "timer_paused_remaining_seconds", label: "วินาทีคงเหลือเมื่อหยุด", type: "number" },
-    ],
-  },
-  players: {
-    name: "players",
-    label: "ผู้เล่น (Players)",
-    icon: "👥",
-    primaryKey: "id",
-    columns: [
-      { key: "id", label: "ID (UUID)", type: "text" },
-      { key: "tournament_id", label: "Tournament ID", type: "text" },
-      { key: "name", label: "ชื่อผู้เล่น", type: "text" },
-      { key: "nation", label: "เนชั่น (Nation)", type: "text" },
-      { key: "deck_boss", label: "บอสการ์ด (Deck Boss)", type: "text" },
-      { key: "lucky_draw_number", label: "หมายเลขสุ่ม (Lucky #)", type: "number" },
-      { key: "is_dropped", label: "ดรอปออก (Is Dropped)", type: "boolean" },
-      { key: "has_received_bye", label: "เคยได้ BYE หรือไม่", type: "boolean" },
-      { key: "custom_boss_name", label: "ชื่อบอสการ์ดเพิ่มเติม", type: "text" },
-    ],
-  },
-  matches: {
-    name: "matches",
-    label: "แมตช์การแข่งขัน (Matches)",
-    icon: "⚔️",
-    primaryKey: "id",
-    columns: [
-      { key: "id", label: "ID (UUID)", type: "text" },
-      { key: "tournament_id", label: "Tournament ID", type: "text" },
-      { key: "round_number", label: "รอบที่ (Round)", type: "number" },
-      { key: "table_number", label: "โต๊ะที่ (Table)", type: "number" },
-      { key: "player1_id", label: "Player 1 ID", type: "text" },
-      { key: "player2_id", label: "Player 2 ID (Null=BYE)", type: "text" },
-      { key: "winner_id", label: "Winner ID", type: "text" },
-      { key: "is_bye", label: "เป็นรอบ BYE", type: "boolean" },
-      { key: "is_double_loss", label: "แพ้ทั้งคู่ (Double Loss)", type: "boolean" },
-      {
-        key: "status",
-        label: "สถานะ",
-        type: "select",
-        options: ["pending", "completed"],
-      },
-    ],
-  },
-  nations: {
-    name: "nations",
-    label: "สังกัดเนชั่น (Nations)",
-    icon: "🛡️",
-    primaryKey: "id",
-    columns: [
-      { key: "id", label: "ID (UUID)", type: "text" },
-      { key: "name_en", label: "ชื่ออังกฤษ (Name EN)", type: "text" },
-      { key: "name_th", label: "ชื่อไทย (Name TH)", type: "text" },
-      { key: "color_code", label: "รหัสสี (#HEX)", type: "text" },
-      { key: "logo_url", label: "URL โลโก้", type: "text" },
-    ],
-  },
-  bosses: {
-    name: "bosses",
-    label: "แวนการ์ดหลัก (Bosses)",
-    icon: "👑",
-    primaryKey: "id",
-    columns: [
-      { key: "id", label: "ID (UUID)", type: "text" },
-      { key: "nation_id", label: "Nation ID", type: "text" },
-      { key: "name_en", label: "ชื่ออังกฤษ (Name EN)", type: "text" },
-      { key: "name_th", label: "ชื่อไทย (Name TH)", type: "text" },
-      { key: "image_url", label: "URL รูปภาพ", type: "text" },
-      { key: "is_active", label: "เปิดใช้งาน (Is Active)", type: "boolean" },
-    ],
-  },
-};
-
 export const SuperAdminPage: React.FC = () => {
-  const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
+  const toast = useToast();
 
   const [activeTable, setActiveTable] = useState<TableName>("tournaments");
-  const [data, setData] = useState<Record<string, any>[]>([]);
+  const [data, setData] = useState<Record<string, unknown>[]>([]);
   const [tableCounts, setTableCounts] = useState<Record<TableName, number>>({
     tournaments: 0,
     players: 0,
     matches: 0,
+    profiles: 0,
     nations: 0,
     bosses: 0,
+    match_audit_logs: 0,
   });
 
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [successToast, setSuccessToast] = useState<string | null>(null);
 
   // Search & Filter
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [totalRows, setTotalRows] = useState(0);
   const [sortKey, setSortKey] = useState<string>("created_at");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
   // Modals
-  const [isAddOpen, setIsAddOpen] = useState(false);
-  const [editingRow, setEditingRow] = useState<Record<string, any> | null>(null);
-  const [deletingRow, setDeletingRow] = useState<Record<string, any> | null>(null);
-  const [jsonRowView, setJsonRowView] = useState<Record<string, any> | null>(null);
-  const [formState, setFormState] = useState<Record<string, any>>({});
+  const [modalMode, setModalMode] = useState<"add" | "edit" | null>(null);
+  const [editingRow, setEditingRow] = useState<Record<string, unknown> | null>(null);
+  const [deletingRow, setDeletingRow] = useState<Record<string, unknown> | null>(null);
+  const [jsonRowView, setJsonRowView] = useState<Record<string, unknown> | null>(null);
+  const [formState, setFormState] = useState<Record<string, unknown>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const closeRowModal = useCallback(() => {
+    setModalMode(null);
+    setEditingRow(null);
+  }, []);
+
+  useEscapeKey(Boolean(jsonRowView), () => setJsonRowView(null));
+  useEscapeKey(Boolean(modalMode) && !isSubmitting && !jsonRowView, closeRowModal);
 
   // Show Toast
   const notifySuccess = (msg: string) => {
     sounds.tick();
-    setSuccessToast(msg);
-    setTimeout(() => setSuccessToast(null), 3000);
+    toast.success(msg);
   };
 
   // Fetch Table Counts
@@ -187,16 +94,20 @@ export const SuperAdminPage: React.FC = () => {
         tournaments: 0,
         players: 0,
         matches: 0,
+        profiles: 0,
         nations: 0,
         bosses: 0,
+        match_audit_logs: 0,
       };
 
       await Promise.all(
         (Object.keys(TABLE_CONFIGS) as TableName[]).map(async (tbl) => {
-          const { count } = await supabase
+          const { count, error } = await supabase
             .from(tbl)
             .select("*", { count: "exact", head: true });
-          counts[tbl] = count || 0;
+          if (!error) {
+            counts[tbl] = count || 0;
+          }
         })
       );
       setTableCounts(counts);
@@ -205,34 +116,78 @@ export const SuperAdminPage: React.FC = () => {
     }
   }, []);
 
-  // Fetch Active Table Data
+  // Table columns definition
+  const currentConfig = TABLE_CONFIGS[activeTable];
+
+  // Fetch Active Table Data (Server-side search + pagination)
   const fetchTableData = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const { data: rows, error } = await supabase
+      const from = (page - 1) * pageSize;
+      const to = from + pageSize - 1;
+      let query = supabase
         .from(activeTable)
-        .select("*")
-        .order(sortKey || "created_at", { ascending: sortOrder === "asc" });
+        .select("*", { count: "exact" });
+
+      const clean = debouncedSearch.trim().replace(/[%_,()]/g, "");
+      if (clean) {
+        const uuidPattern =
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+        const isUuid = uuidPattern.test(clean);
+        const clauses: string[] = [];
+
+        currentConfig.columns.forEach((c) => {
+          if (
+            (c.type === "text" || c.type === "select" || c.type === "textarea") &&
+            c.key !== "id" &&
+            !c.key.endsWith("_id")
+          ) {
+            clauses.push(`${c.key}.ilike.%${clean}%`);
+          } else if (isUuid && (c.key === "id" || c.key.endsWith("_id"))) {
+            clauses.push(`${c.key}.eq.${clean}`);
+          }
+        });
+
+        if (clauses.length > 0) {
+          query = query.or(clauses.join(","));
+        }
+      }
+
+      const { data: rows, count, error } = await query
+        .order(sortKey || currentConfig.defaultSortKey || "created_at", {
+          ascending: sortOrder === "asc",
+        })
+        .range(from, to);
 
       if (error) throw error;
       setData(rows || []);
+      setTotalRows(count ?? 0);
       fetchCounts();
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Fetch error:", err);
-      setErrorMsg(err.message || "เกิดข้อผิดพลาดในการโหลดข้อมูลตาราง");
+      setErrorMsg(getErrorMessage(err, "เกิดข้อผิดพลาดในการโหลดข้อมูลตาราง"));
     } finally {
       setLoading(false);
     }
-  }, [activeTable, sortKey, sortOrder, fetchCounts]);
+  }, [
+    activeTable,
+    currentConfig,
+    debouncedSearch,
+    page,
+    pageSize,
+    sortKey,
+    sortOrder,
+    fetchCounts,
+  ]);
 
   useEffect(() => {
-    setPage(1);
     fetchTableData();
-  }, [activeTable, fetchTableData]);
+  }, [fetchTableData]);
 
   // Handle Sort
   const handleSort = (key: string) => {
+    setPage(1);
     if (sortKey === key) {
       setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"));
     } else {
@@ -241,31 +196,12 @@ export const SuperAdminPage: React.FC = () => {
     }
   };
 
-  // Lock Console
-  const handleLockConsole = () => {
-    sessionStorage.removeItem("cb_superadmin_unlocked");
-    navigate("/login");
+  // Sign Out
+  const handleSignOut = async () => {
+    await signOut();
   };
 
-  // Filtered & Paginated Rows
-  const filteredData = useMemo(() => {
-    if (!searchQuery.trim()) return data;
-    const q = searchQuery.toLowerCase().trim();
-    return data.filter((row) =>
-      Object.values(row).some((val) =>
-        val !== null && val !== undefined && String(val).toLowerCase().includes(q)
-      )
-    );
-  }, [data, searchQuery]);
-
-  const totalPages = Math.ceil(filteredData.length / pageSize) || 1;
-  const paginatedData = useMemo(() => {
-    const start = (page - 1) * pageSize;
-    return filteredData.slice(start, start + pageSize);
-  }, [filteredData, page, pageSize]);
-
-  // Table columns definition
-  const currentConfig = TABLE_CONFIGS[activeTable];
+  const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
   const allColumns = useMemo(() => {
     const definedKeys = currentConfig.columns.map((c) => c.key);
     // Include any dynamic fields from actual rows not in predefined list
@@ -287,7 +223,7 @@ export const SuperAdminPage: React.FC = () => {
 
   // Handle Open Add Modal
   const openAddModal = () => {
-    const defaults: Record<string, any> = {};
+    const defaults: Record<string, unknown> = {};
     currentConfig.columns.forEach((col) => {
       if (col.key === "id") return; // Let database generate UUID
       if (col.type === "number") defaults[col.key] = 0;
@@ -296,76 +232,58 @@ export const SuperAdminPage: React.FC = () => {
       else defaults[col.key] = "";
     });
     setFormState(defaults);
-    setIsAddOpen(true);
+    setEditingRow(null);
+    setModalMode("add");
   };
 
   // Handle Open Edit Modal
-  const openEditModal = (row: Record<string, any>) => {
+  const openEditModal = (row: Record<string, unknown>) => {
     setEditingRow(row);
     setFormState({ ...row });
+    setModalMode("edit");
   };
 
-  // Submit Insert
-  const handleInsertSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsSubmitting(true);
-    try {
-      // Clean empty string IDs to let DB assign UUID
-      const payload: Record<string, any> = { ...formState };
-      if (!payload.id) delete payload.id;
+  const sanitizePayload = (source: Record<string, unknown>) => {
+    const payload: Record<string, unknown> = { ...source };
+    delete payload.id;
 
-      // Type sanitization
-      currentConfig.columns.forEach((c) => {
-        if (c.type === "number" && payload[c.key] !== undefined && payload[c.key] !== "") {
-          payload[c.key] = Number(payload[c.key]);
-        } else if (payload[c.key] === "") {
-          payload[c.key] = null;
-        }
-      });
+    currentConfig.columns.forEach((c) => {
+      if (c.type === "number" && payload[c.key] !== undefined && payload[c.key] !== "") {
+        payload[c.key] = Number(payload[c.key]);
+      } else if (payload[c.key] === "") {
+        payload[c.key] = null;
+      }
+    });
 
-      const { error } = await supabase.from(activeTable).insert([payload]);
-      if (error) throw error;
-
-      notifySuccess(`เพิ่มข้อมูลลงใน ${activeTable} เรียบร้อยแล้ว`);
-      setIsAddOpen(false);
-      fetchTableData();
-    } catch (err: any) {
-      alert("ไม่สามารถเพิ่มข้อมูลได้: " + (err.message || ""));
-    } finally {
-      setIsSubmitting(false);
-    }
+    return payload;
   };
 
-  // Submit Update
-  const handleUpdateSubmit = async (e: React.FormEvent) => {
+  // Submit Insert / Update
+  const handleRowFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingRow) return;
+    if (!modalMode) return;
     setIsSubmitting(true);
     try {
-      const payload: Record<string, any> = { ...formState };
-      delete payload.id; // Do not update primary key
+      const payload = sanitizePayload(formState);
 
-      // Type sanitization
-      currentConfig.columns.forEach((c) => {
-        if (c.type === "number" && payload[c.key] !== undefined && payload[c.key] !== "") {
-          payload[c.key] = Number(payload[c.key]);
-        } else if (payload[c.key] === "") {
-          payload[c.key] = null;
-        }
-      });
+      if (modalMode === "add") {
+        const { error } = await supabase.from(activeTable).insert([payload]);
+        if (error) throw error;
+        notifySuccess(`เพิ่มข้อมูลลงใน ${activeTable} เรียบร้อยแล้ว`);
+      } else if (editingRow) {
+        const { error } = await supabase
+          .from(activeTable)
+          .update(payload)
+          .eq("id", editingRow.id);
+        if (error) throw error;
+        notifySuccess(`แก้ไขข้อมูลใน ${activeTable} สำเร็จ`);
+      }
 
-      const { error } = await supabase
-        .from(activeTable)
-        .update(payload)
-        .eq("id", editingRow.id);
-
-      if (error) throw error;
-
-      notifySuccess(`แก้ไขข้อมูลใน ${activeTable} สำเร็จ`);
-      setEditingRow(null);
+      closeRowModal();
       fetchTableData();
-    } catch (err: any) {
-      alert("ไม่สามารถแก้ไขข้อมูลได้: " + (err.message || ""));
+    } catch (err: unknown) {
+      const actionLabel = modalMode === "add" ? "เพิ่ม" : "แก้ไข";
+      toast.error(`ไม่สามารถ${actionLabel}ข้อมูลได้: ` + getErrorMessage(err));
     } finally {
       setIsSubmitting(false);
     }
@@ -386,8 +304,8 @@ export const SuperAdminPage: React.FC = () => {
       notifySuccess(`ลบแถวข้อมูลจาก ${activeTable} เรียบร้อยแล้ว`);
       setDeletingRow(null);
       fetchTableData();
-    } catch (err: any) {
-      alert("ไม่สามารถลบข้อมูลได้: " + (err.message || ""));
+    } catch (err: unknown) {
+      toast.error("ไม่สามารถลบข้อมูลได้: " + getErrorMessage(err));
     } finally {
       setIsSubmitting(false);
     }
@@ -441,12 +359,12 @@ export const SuperAdminPage: React.FC = () => {
 
             <button
               type="button"
-              onClick={handleLockConsole}
+              onClick={handleSignOut}
               className="px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 hover:text-rose-100 text-xs font-semibold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer"
-              title="ล็อคหน้าจอ Super Admin"
+              title="ออกจากระบบ"
             >
-              <Lock className="w-3.5 h-3.5 text-rose-400" />
-              <span className="hidden sm:inline">ล็อคระบบ</span>
+              <LogOut className="w-3.5 h-3.5 text-rose-400" />
+              <span className="hidden sm:inline">ออกจากระบบ</span>
             </button>
           </div>
         </div>
@@ -466,6 +384,9 @@ export const SuperAdminPage: React.FC = () => {
                 type="button"
                 onClick={() => {
                   sounds.tick();
+                  setSortKey(TABLE_CONFIGS[tbl].defaultSortKey ?? "created_at");
+                  setSortOrder("desc");
+                  setPage(1);
                   setActiveTable(tbl);
                 }}
                 className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all whitespace-nowrap cursor-pointer ${
@@ -493,14 +414,16 @@ export const SuperAdminPage: React.FC = () => {
         {/* Action Header & Search Bar */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 rounded-2xl bg-[#090e18] border border-white/[0.08] shadow-lg">
           <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={openAddModal}
-              className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-black text-xs sm:text-sm flex items-center gap-2 shadow-[0_0_15px_rgba(52,211,153,0.3)] transition-all active:scale-95 cursor-pointer"
-            >
-              <Plus className="w-4 h-4 stroke-[3]" />
-              <span>เพิ่มข้อมูล ({activeTable})</span>
-            </button>
+            {!currentConfig.readOnly && (
+              <button
+                type="button"
+                onClick={openAddModal}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-black text-xs sm:text-sm flex items-center gap-2 shadow-[0_0_15px_rgba(52,211,153,0.3)] transition-all active:scale-95 cursor-pointer"
+              >
+                <Plus className="w-4 h-4 stroke-[3]" />
+                <span>เพิ่มข้อมูล ({activeTable})</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -540,7 +463,10 @@ export const SuperAdminPage: React.FC = () => {
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery("")}
+                onClick={() => {
+                  setSearchQuery("");
+                  setPage(1);
+                }}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
               >
                 <X className="w-3.5 h-3.5" />
@@ -554,14 +480,6 @@ export const SuperAdminPage: React.FC = () => {
           <div className="p-4 rounded-2xl bg-rose-950/40 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-3">
             <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0" />
             <span>{errorMsg}</span>
-          </div>
-        )}
-
-        {/* Success Toast */}
-        {successToast && (
-          <div className="fixed bottom-6 right-6 z-50 p-4 rounded-2xl bg-emerald-950/90 border border-emerald-500/50 text-emerald-200 text-xs font-bold shadow-[0_10px_30px_rgba(0,0,0,0.8)] flex items-center gap-3 animate-bounce">
-            <CheckCircle className="w-5 h-5 text-emerald-400" />
-            <span>{successToast}</span>
           </div>
         )}
 
@@ -597,29 +515,31 @@ export const SuperAdminPage: React.FC = () => {
                       </div>
                     </td>
                   </tr>
-                ) : paginatedData.length === 0 ? (
+                ) : data.length === 0 ? (
                   <tr>
                     <td colSpan={allColumns.length + 1} className="py-16 text-center text-gray-500">
-                      {searchQuery ? "ไม่พบข้อมูลที่ตรงกับคำค้นหา" : "ไม่มีข้อมูลในตารางนี้"}
+                      {debouncedSearch ? "ไม่พบข้อมูลที่ตรงกับคำค้นหา" : "ไม่มีข้อมูลในตารางนี้"}
                     </td>
                   </tr>
                 ) : (
-                  paginatedData.map((row, idx) => (
+                  data.map((row, idx) => (
                     <tr
-                      key={row.id || idx}
+                      key={typeof row.id === "string" || typeof row.id === "number" ? row.id : idx}
                       className="hover:bg-white/[0.03] transition-colors group"
                     >
                       {/* Action Buttons Column */}
                       <td className="py-2.5 px-3 text-center whitespace-nowrap">
                         <div className="flex items-center justify-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(row)}
-                            className="p-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 transition-all active:scale-95"
-                            title="แก้ไขข้อมูลแถวนี้"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
+                          {!currentConfig.readOnly && (
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(row)}
+                              className="p-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 transition-all active:scale-95"
+                              title="แก้ไขข้อมูลแถวนี้"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
 
                           <button
                             type="button"
@@ -630,14 +550,16 @@ export const SuperAdminPage: React.FC = () => {
                             <Code className="w-3.5 h-3.5" />
                           </button>
 
-                          <button
-                            type="button"
-                            onClick={() => setDeletingRow(row)}
-                            className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 transition-all active:scale-95"
-                            title="ลบแถวนี้"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {!currentConfig.readOnly && (
+                            <button
+                              type="button"
+                              onClick={() => setDeletingRow(row)}
+                              className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 transition-all active:scale-95"
+                              title="ลบแถวนี้"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
 
@@ -709,7 +631,7 @@ export const SuperAdminPage: React.FC = () => {
                 <option value={50}>50 แถว</option>
                 <option value={100}>100 แถว</option>
               </select>
-              <span>จากทั้งหมด {filteredData.length} รายการ</span>
+              <span>จากทั้งหมด {totalRows} รายการ</span>
             </div>
 
             <div className="flex items-center gap-2">
@@ -737,278 +659,53 @@ export const SuperAdminPage: React.FC = () => {
         </div>
       </main>
 
-      {/* Modal: เพิ่มข้อมูล (Insert Row) */}
-      {isAddOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isSubmitting) setIsAddOpen(false);
-          }}
-        >
-          <div className="relative w-full max-w-2xl bg-[#0c121e] border border-white/10 rounded-3xl shadow-[0_25px_60px_rgba(0,0,0,0.9)] overflow-hidden sleeve-frame flex flex-col max-h-[90vh]">
-            <div className="p-5 border-b border-white/[0.08] flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Plus className="w-5 h-5 text-emerald-400" />
-                <h3 className="text-base font-bold text-white">
-                  เพิ่มข้อมูลใหม่ลงในตาราง: <span className="text-amber-400">{activeTable}</span>
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsAddOpen(false)}
-                className="p-1.5 rounded-lg text-gray-400 hover:text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleInsertSubmit} className="p-6 space-y-4 overflow-y-auto">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {currentConfig.columns
-                  .filter((col) => col.key !== "id")
-                  .map((col) => (
-                    <div
-                      key={col.key}
-                      className={col.type === "textarea" ? "sm:col-span-2" : ""}
-                    >
-                      <label className="block text-xs font-bold text-gray-300 mb-1">
-                        {col.label}{" "}
-                        <span className="text-gray-500 font-mono text-[10px]">({col.key})</span>
-                      </label>
-
-                      {col.type === "boolean" ? (
-                        <select
-                          value={String(formState[col.key] ?? false)}
-                          onChange={(e) =>
-                            setFormState({ ...formState, [col.key]: e.target.value === "true" })
-                          }
-                          className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs outline-none focus:border-amber-400"
-                        >
-                          <option value="false">FALSE (ปิด)</option>
-                          <option value="true">TRUE (เปิด)</option>
-                        </select>
-                      ) : col.type === "select" && col.options ? (
-                        <select
-                          value={formState[col.key] ?? col.options[0]}
-                          onChange={(e) =>
-                            setFormState({ ...formState, [col.key]: e.target.value })
-                          }
-                          className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs outline-none focus:border-amber-400"
-                        >
-                          {col.options.map((opt) => (
-                            <option key={opt} value={opt}>
-                              {opt}
-                            </option>
-                          ))}
-                        </select>
-                      ) : col.type === "textarea" ? (
-                        <textarea
-                          rows={3}
-                          value={formState[col.key] ?? ""}
-                          onChange={(e) =>
-                            setFormState({ ...formState, [col.key]: e.target.value })
-                          }
-                          className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs outline-none focus:border-amber-400 font-mono"
-                        />
-                      ) : (
-                        <input
-                          type={col.type === "number" ? "number" : "text"}
-                          value={formState[col.key] ?? ""}
-                          onChange={(e) =>
-                            setFormState({ ...formState, [col.key]: e.target.value })
-                          }
-                          className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs outline-none focus:border-amber-400 font-mono"
-                        />
-                      )}
-                    </div>
-                  ))}
-              </div>
-
-              <div className="pt-4 border-t border-white/[0.08] flex items-center justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setIsAddOpen(false)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-white/[0.05] hover:bg-white/10 text-gray-300"
-                >
-                  ยกเลิก
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="px-5 py-2 rounded-xl text-xs font-black bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white shadow-lg disabled:opacity-50"
-                >
-                  {isSubmitting ? "กำลังบันทึก..." : "บันทึกข้อมูล"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Modal: แก้ไขข้อมูล (Edit Row) */}
-      {editingRow && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isSubmitting) setEditingRow(null);
-          }}
-        >
-          <div className="relative w-full max-w-2xl bg-[#0c121e] border border-white/10 rounded-3xl shadow-[0_25px_60px_rgba(0,0,0,0.9)] overflow-hidden sleeve-frame flex flex-col max-h-[90vh]">
-            <div className="p-5 border-b border-white/[0.08] flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Edit2 className="w-5 h-5 text-amber-400" />
-                <h3 className="text-base font-bold text-white">
-                  แก้ไขข้อมูล: <span className="text-amber-400 font-mono">{editingRow.id}</span>
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditingRow(null)}
-                className="p-1.5 rounded-lg text-gray-400 hover:text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleUpdateSubmit} className="p-6 space-y-4 overflow-y-auto">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {allColumns.map((col) => {
-                  const isPrimaryKey = col.key === "id";
-                  return (
-                    <div
-                      key={col.key}
-                      className={col.type === "textarea" ? "sm:col-span-2" : ""}
-                    >
-                      <label className="block text-xs font-bold text-gray-300 mb-1">
-                        {col.label}{" "}
-                        <span className="text-gray-500 font-mono text-[10px]">({col.key})</span>
-                      </label>
-
-                      {isPrimaryKey ? (
-                        <input
-                          type="text"
-                          readOnly
-                          value={formState[col.key] ?? ""}
-                          className="w-full px-3 py-2 rounded-xl bg-white/[0.03] border border-white/10 text-gray-400 text-xs font-mono cursor-not-allowed select-all"
-                        />
-                      ) : col.type === "boolean" ? (
-                        <select
-                          value={String(formState[col.key] ?? false)}
-                          onChange={(e) =>
-                            setFormState({ ...formState, [col.key]: e.target.value === "true" })
-                          }
-                          className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs outline-none focus:border-amber-400"
-                        >
-                          <option value="false">FALSE (ปิด)</option>
-                          <option value="true">TRUE (เปิด)</option>
-                        </select>
-                      ) : col.type === "select" && col.options ? (
-                        <select
-                          value={formState[col.key] ?? col.options[0]}
-                          onChange={(e) =>
-                            setFormState({ ...formState, [col.key]: e.target.value })
-                          }
-                          className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs outline-none focus:border-amber-400"
-                        >
-                          {col.options.map((opt) => (
-                            <option key={opt} value={opt}>
-                              {opt}
-                            </option>
-                          ))}
-                        </select>
-                      ) : col.type === "textarea" ? (
-                        <textarea
-                          rows={3}
-                          value={formState[col.key] ?? ""}
-                          onChange={(e) =>
-                            setFormState({ ...formState, [col.key]: e.target.value })
-                          }
-                          className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs outline-none focus:border-amber-400 font-mono"
-                        />
-                      ) : (
-                        <input
-                          type={col.type === "number" ? "number" : "text"}
-                          value={formState[col.key] ?? ""}
-                          onChange={(e) =>
-                            setFormState({ ...formState, [col.key]: e.target.value })
-                          }
-                          className="w-full px-3 py-2 rounded-xl bg-black/60 border border-white/15 text-white text-xs outline-none focus:border-amber-400 font-mono"
-                        />
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="pt-4 border-t border-white/[0.08] flex items-center justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setEditingRow(null)}
-                  className="px-4 py-2 rounded-xl text-xs font-semibold bg-white/[0.05] hover:bg-white/10 text-gray-300"
-                >
-                  ยกเลิก
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="px-5 py-2 rounded-xl text-xs font-black bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-gray-950 shadow-lg disabled:opacity-50"
-                >
-                  {isSubmitting ? "กำลังบันทึก..." : "อัปเดตข้อมูล"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Modal: เพิ่ม / แก้ไขข้อมูล */}
+      <SuperAdminRowModal
+        mode={modalMode}
+        activeTable={activeTable}
+        editingRowId={String(editingRow?.id ?? "")}
+        columns={
+          modalMode === "add"
+            ? currentConfig.columns.filter((col) => col.key !== "id")
+            : allColumns
+        }
+        formState={formState}
+        onChangeField={(key, val) =>
+          setFormState((prev) => ({ ...prev, [key]: val }))
+        }
+        onSubmit={handleRowFormSubmit}
+        onClose={closeRowModal}
+        isSubmitting={isSubmitting}
+      />
 
       {/* Modal: ยืนยันการลบ (Delete Confirm) */}
-      {deletingRow && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fade-in"
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isSubmitting) setDeletingRow(null);
-          }}
-        >
-          <div className="relative w-full max-w-md bg-[#0c121e] border border-rose-500/30 rounded-3xl p-6 shadow-[0_25px_60px_rgba(0,0,0,0.9)] sleeve-frame">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-400">
-                <Trash2 className="w-5 h-5" />
+      <ConfirmModal
+        isOpen={Boolean(deletingRow)}
+        onClose={() => !isSubmitting && setDeletingRow(null)}
+        onConfirm={handleDeleteRow}
+        isLoading={isSubmitting}
+        variant="danger"
+        title="ยืนยันการลบข้อมูล"
+        confirmText="ยืนยันลบถาวร"
+        cancelText="ยกเลิก"
+        icon={<Trash2 className="w-5 h-5 text-rose-400" />}
+        description={
+          deletingRow ? (
+            <div className="space-y-2">
+              <div className="text-xs text-rose-300 font-mono">
+                ตาราง: {activeTable}
               </div>
-              <div>
-                <h3 className="text-base font-bold text-white">ยืนยันการลบข้อมูล</h3>
-                <span className="text-xs text-rose-300 font-mono">ตาราง: {activeTable}</span>
-              </div>
+              <p className="text-xs text-gray-300">
+                คุณแน่ใจหรือไม่ว่าต้องการลบแถวข้อมูล ID:{" "}
+                <code className="text-amber-300 font-mono bg-black/40 px-1.5 py-0.5 rounded border border-white/10">
+                  {String(deletingRow.id ?? "")}
+                </code>{" "}
+                การกระทำนี้จะลบข้อมูลออกจากฐานข้อมูล Supabase ทันทีและไม่สามารถกู้คืนได้
+              </p>
             </div>
-
-            <p className="text-xs text-gray-300 mb-4">
-              คุณแน่ใจหรือไม่ว่าต้องการลบแถวข้อมูล ID:{" "}
-              <code className="text-amber-300 font-mono bg-black/40 px-1.5 py-0.5 rounded border border-white/10">
-                {deletingRow.id}
-              </code>{" "}
-              การกระทำนี้จะลบข้อมูลออกจากฐานข้อมูล Supabase ทันทีและไม่สามารถกู้คืนได้
-            </p>
-
-            <div className="flex items-center justify-end gap-3">
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={() => setDeletingRow(null)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold bg-white/[0.05] hover:bg-white/10 text-gray-300"
-              >
-                ยกเลิก
-              </button>
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={handleDeleteRow}
-                className="px-5 py-2 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-500 text-white shadow-[0_0_15px_rgba(225,29,72,0.4)] disabled:opacity-50"
-              >
-                {isSubmitting ? "กำลังลบ..." : "ยืนยันลบถาวร"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          ) : undefined
+        }
+      />
 
       {/* Modal: ดูข้อมูลดิบ JSON */}
       {jsonRowView && (
@@ -1023,7 +720,7 @@ export const SuperAdminPage: React.FC = () => {
               <div className="flex items-center gap-2">
                 <Code className="w-4 h-4 text-cyan-400" />
                 <h3 className="text-sm font-bold text-white">
-                  JSON Raw Record Viewer: <span className="font-mono text-amber-300">{jsonRowView.id}</span>
+                  JSON Raw Record Viewer: <span className="font-mono text-amber-300">{String(jsonRowView.id ?? "")}</span>
                 </h3>
               </div>
               <button

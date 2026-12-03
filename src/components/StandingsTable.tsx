@@ -1,17 +1,13 @@
-import React, { useState } from "react";
-import { PlayerStanding } from "../types";
-import { NationBadge } from "./NationBadge";
-import { Medal, Award, Search, Crown, Printer } from "lucide-react";
-
-const formatPercent = (val: number): string => {
-  const safeVal = isNaN(val) || val === undefined || val === null ? 0.33 : val;
-  return `${(safeVal * 100).toFixed(2)}%`;
-};
+import React, { useState } from 'react';
+import { PlayerStanding } from '../types';
+import { NationBadge } from './NationBadge';
+import { formatRate } from '../utils/tiebreaker';
+import { getBossThaiName } from '../utils/bosses';
+import { getNationConfig } from '../utils/nations';
+import { Medal, Award, Search, Crown, Printer, X } from 'lucide-react';
 
 interface StandingsTableProps {
   standings: PlayerStanding[];
-  searchQuery?: string;
-  onSearchChange?: (q: string) => void;
   showNationAndBoss?: boolean;
   onExportPdf?: () => void;
   format?: string | null;
@@ -19,28 +15,31 @@ interface StandingsTableProps {
 
 export const StandingsTable: React.FC<StandingsTableProps> = ({
   standings,
-  searchQuery = "",
-  onSearchChange,
   showNationAndBoss = true,
   onExportPdf,
   format,
 }) => {
-  const [internalSearch, setInternalSearch] = useState("");
-  const query = searchQuery || internalSearch;
+  const [searchQuery, setSearchQuery] = useState('');
 
   const filteredStandings = standings.filter((s) => {
-    if (!query.trim()) return true;
-    const lower = query.toLowerCase();
+    if (!searchQuery.trim()) return true;
+    const lower = searchQuery.toLowerCase();
     const matchBasic =
       s.player.name.toLowerCase().includes(lower) ||
-      s.player.lucky_draw_number.toString() === lower.replace("🍀", "").trim();
+      (s.player.lucky_draw_number !== null &&
+        s.player.lucky_draw_number !== undefined &&
+        s.player.lucky_draw_number.toString() === lower.replace('🍀', '').trim());
 
     if (matchBasic) return true;
 
     if (showNationAndBoss) {
+      const nationCfg = s.player.nation ? getNationConfig(s.player.nation) : null;
+      const bossThai = getBossThaiName(s.player.deck_boss);
       return (
         (s.player.nation?.toLowerCase().includes(lower) ?? false) ||
-        (s.player.deck_boss?.toLowerCase().includes(lower) ?? false)
+        (nationCfg?.thaiName.toLowerCase().includes(lower) ?? false) ||
+        (s.player.deck_boss?.toLowerCase().includes(lower) ?? false) ||
+        bossThai.toLowerCase().includes(lower)
       );
     }
     return false;
@@ -77,27 +76,31 @@ export const StandingsTable: React.FC<StandingsTableProps> = ({
 
   return (
     <div className="flex flex-col gap-4">
-      {/* Search Header and Export Button */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
-        {onSearchChange || !searchQuery ? (
-          <div className="relative flex-1 min-w-[240px]">
-            <Search className="w-4 h-4 text-gray-400 absolute left-4 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => {
-                if (onSearchChange) onSearchChange(e.target.value);
-                else setInternalSearch(e.target.value);
-              }}
-              placeholder={
-                showNationAndBoss
-                  ? "ค้นหาชื่อผู้เล่น, หมายเลข 🍀 หรือประเทศ/แวนการ์ดหลัก..."
-                  : "ค้นหาชื่อผู้เล่น หรือ หมายเลข 🍀..."
-              }
-              className="w-full pl-11 pr-4 py-2.5 rounded-xl bg-[#0b101c]/80 border border-white/[0.08] text-sm text-white placeholder-gray-500 focus:outline-none focus:border-amber-500/60 focus:ring-1 focus:ring-amber-500/30 transition-all shadow-inner"
-            />
-          </div>
-        ) : <div className="flex-1" />}
+        <div className="relative flex-1 min-w-[240px]">
+          <Search className="w-4 h-4 text-gray-400 absolute left-4 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={
+              showNationAndBoss
+                ? 'ค้นหาชื่อผู้เล่น, หมายเลข 🍀 หรือประเทศ/แวนการ์ดหลัก...'
+                : 'ค้นหาชื่อผู้เล่น หรือ หมายเลข 🍀...'
+            }
+            className="w-full pl-11 pr-9 py-2.5 rounded-xl bg-[#0b101c]/80 border border-white/[0.08] text-sm text-white placeholder-gray-500 focus:outline-none focus:border-amber-500/60 focus:ring-1 focus:ring-amber-500/30 transition-all shadow-inner"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="ล้างคำค้นหา"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white p-0.5 rounded transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
 
         {onExportPdf && (
           <button
@@ -112,7 +115,6 @@ export const StandingsTable: React.FC<StandingsTableProps> = ({
         )}
       </div>
 
-      {/* Standings Table Card */}
       <div className="rounded-2xl border border-white/[0.08] bg-[#0c121e]/90 backdrop-blur-xl overflow-hidden shadow-[0_15px_35px_-10px_rgba(0,0,0,0.8)]">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
@@ -125,13 +127,13 @@ export const StandingsTable: React.FC<StandingsTableProps> = ({
                 <th className="py-3 px-3 text-center">ชนะ-แพ้</th>
                 <th
                   className="py-3 px-3 text-center"
-                  title="Opponent Match Win % (ขั้นต่ำ 33.00%)"
+                  title="Opponent Match Win Rate (ขั้นต่ำ 0.33)"
                 >
                   OMW
                 </th>
                 <th
                   className="py-3 px-3 text-center"
-                  title="Opponent's Opponent Match Win %"
+                  title="Opponent's Opponent Match Win Rate"
                 >
                   OOMW
                 </th>
@@ -155,11 +157,11 @@ export const StandingsTable: React.FC<StandingsTableProps> = ({
                       key={s.player.id}
                       className={`transition-colors ${
                         isChampion
-                          ? "bg-gradient-to-r from-amber-500/10 via-amber-950/20 to-transparent hover:from-amber-500/15"
+                          ? 'bg-gradient-to-r from-amber-500/10 via-amber-950/20 to-transparent hover:from-amber-500/15'
                           : isPodium
-                            ? "bg-gradient-to-r from-white/[0.03] to-transparent hover:bg-white/[0.05]"
-                            : "hover:bg-white/[0.02]"
-                      } ${isDropped ? "opacity-40 line-through" : ""}`}
+                            ? 'bg-gradient-to-r from-white/[0.03] to-transparent hover:bg-white/[0.05]'
+                            : 'hover:bg-white/[0.02]'
+                      } ${isDropped ? 'opacity-40 line-through' : ''}`}
                     >
                       <td className="py-3.5 px-4 text-center">
                         {getRankBadge(s.rank)}
@@ -168,12 +170,12 @@ export const StandingsTable: React.FC<StandingsTableProps> = ({
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-2">
                           <span
-                            className={`font-bold text-base tracking-tight ${isChampion ? "gold-gradient-text" : "text-white"}`}
+                            className={`font-bold text-base tracking-tight ${isChampion ? 'gold-gradient-text' : 'text-white'}`}
                           >
                             {s.player.name}
                           </span>
                           {isDropped && (
-                            <span className="text-[10px] px-2 py-0.2 rounded bg-red-950 text-red-400 border border-red-500/40">
+                            <span className="text-[10px] px-2 py-0.5 rounded bg-red-950 text-red-400 border border-red-500/40">
                               ดรอปแล้ว
                             </span>
                           )}
@@ -198,7 +200,7 @@ export const StandingsTable: React.FC<StandingsTableProps> = ({
 
                       <td className="py-3.5 px-3 text-center">
                         <span
-                          className={`font-mono tabular-nums font-black text-lg ${isChampion ? "gold-gradient-text drop-shadow-[0_0_8px_rgba(245,158,11,0.5)]" : "text-amber-200"}`}
+                          className={`font-mono tabular-nums font-black text-lg ${isChampion ? 'gold-gradient-text drop-shadow-[0_0_8px_rgba(245,158,11,0.5)]' : 'text-amber-200'}`}
                         >
                           {s.points}
                         </span>
@@ -222,11 +224,11 @@ export const StandingsTable: React.FC<StandingsTableProps> = ({
                       </td>
 
                       <td className="py-3.5 px-3 text-center font-mono tabular-nums text-xs font-semibold text-gray-300">
-                        {formatPercent(s.omw)}
+                        {formatRate(s.omw)}
                       </td>
 
                       <td className="py-3.5 px-3 text-center font-mono tabular-nums text-xs font-semibold text-gray-400">
-                        {formatPercent(s.oomw)}
+                        {formatRate(s.oomw)}
                       </td>
                     </tr>
                   );

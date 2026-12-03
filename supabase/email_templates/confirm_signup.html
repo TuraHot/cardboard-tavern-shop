@@ -1,0 +1,87 @@
+<!--
+  Supabase Auth Email Template: Confirm signup
+  วิธีนำไปใช้งาน:
+  1. เปิด Supabase Dashboard -> Authentication -> Emails (Email Templates) -> Confirm signup
+  2. ตั้งค่า Subject เป็น:
+     ยืนยันอีเมลเพื่อเริ่มใช้งาน Cardboard Tavern
+  3. คัดลอกโค้ด HTML ตั้งแต่ <!DOCTYPE html> ด้านล่างไปวางในช่อง Message Body แล้วกด Save
+  4. ตรวจสอบ Authentication -> URL Configuration ให้เพิ่มโดเมนเว็บจริงใน Site URL และ Redirect URLs (เช่น https://your-domain.com/login)
+-->
+<!DOCTYPE html>
+<html lang="th">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ยืนยันอีเมล Cardboard Tavern</title>
+  </head>
+  <body style="margin: 0; padding: 0; background-color: #07090e; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: #f3f4f6;">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #07090e; padding: 32px 16px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: 520px; background-color: #0e1422; border: 1px solid #1f2937; border-radius: 16px; overflow: hidden;">
+            <!-- Header -->
+            <tr>
+              <td align="center" style="padding: 28px 28px 20px 28px; border-bottom: 1px solid #1f2937; background-color: #0b101b;">
+                <div style="font-size: 20px; font-weight: 800; letter-spacing: 0.5px; color: #fbbf24;">
+                  CARDBOARD TAVERN
+                </div>
+                <div style="font-size: 12px; color: #9ca3af; margin-top: 4px;">
+                  ระบบลงทะเบียนและรายงานผลการแข่งขัน
+                </div>
+              </td>
+            </tr>
+
+            <!-- Content -->
+            <tr>
+              <td style="padding: 28px;">
+                <h1 style="margin: 0 0 12px 0; font-size: 20px; font-weight: 700; color: #ffffff;">
+                  ยืนยันอีเมลของคุณ
+                </h1>
+
+                <p style="margin: 0 0 16px 0; font-size: 14px; line-height: 1.7; color: #d1d5db;">
+                  สวัสดี{{ if .Data.username }}คุณ <strong style="color: #ffffff;">{{ .Data.username }}</strong>{{ else }}ครับ{{ end }}<br />
+                  ขอบคุณที่สมัครสมาชิกกับ <strong style="color: #fbbf24;">Cardboard Tavern</strong> กรุณากดปุ่มด้านล่างเพื่อยืนยันอีเมลของคุณ ก่อนเข้าสู่ระบบเพื่อสมัครเข้าร่วมการแข่งขันและรายงานผลแมตช์
+                </p>
+
+                <!-- CTA Button -->
+                <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin: 24px 0;">
+                  <tr>
+                    <td align="center">
+                      <a
+                        href="{{ .ConfirmationURL }}"
+                        target="_blank"
+                        style="display: inline-block; padding: 13px 28px; background-color: #f59e0b; color: #090d16; font-size: 15px; font-weight: 800; text-decoration: none; border-radius: 10px;"
+                      >
+                        ยืนยันอีเมลและเปิดใช้งานบัญชี
+                      </a>
+                    </td>
+                  </tr>
+                </table>
+
+                <p style="margin: 0 0 8px 0; font-size: 12px; line-height: 1.6; color: #9ca3af;">
+                  หากไม่สามารถกดปุ่มด้านบนได้ สามารถคัดลอกลิงก์ด้านล่างไปเปิดในเบราว์เซอร์ได้โดยตรง:
+                </p>
+                <p style="margin: 0 0 20px 0; font-size: 12px; line-height: 1.5; word-break: break-all;">
+                  <a href="{{ .ConfirmationURL }}" style="color: #fbbf24; text-decoration: underline;">
+                    {{ .ConfirmationURL }}
+                  </a>
+                </p>
+
+                <div style="padding: 12px 14px; background-color: #111827; border: 1px solid #1f2937; border-radius: 10px; font-size: 12px; line-height: 1.6; color: #9ca3af;">
+                  หากคุณไม่ได้เป็นผู้สมัครสมาชิกด้วยอีเมล <span style="color: #e5e7eb;">{{ .Email }}</span> สามารถละเว้นอีเมลฉบับนี้ได้อย่างปลอดภัย
+                </div>
+              </td>
+            </tr>
+
+            <!-- Footer -->
+            <tr>
+              <td align="center" style="padding: 16px 28px; border-top: 1px solid #1f2937; background-color: #0b101b; font-size: 11px; color: #6b7280;">
+                © Cardboard Tavern · อีเมลฉบับนี้ถูกส่งโดยอัตโนมัติ กรุณาอย่าตอบกลับ
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>

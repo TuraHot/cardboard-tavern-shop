@@ -1,50 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { Player } from '../types';
-import { VANGUARD_NATIONS, getNationConfig, hexToRgba, NationConfig, ensureNationsLoaded } from '../utils/nations';
+import { getNationConfig, hexToRgba, ensureNationsLoaded } from '../utils/nations';
 import { getBossThaiName, getBossEnName, isJpFormat, ensureBossesLoaded } from '../utils/bosses';
+import { NationIcon } from './NationIcon';
 import { BarChart3, Shield, Layers } from 'lucide-react';
 
 interface MetaAnalyticsProps {
   players: Player[];
   format?: string | null;
 }
-
-const NationIcon: React.FC<{ config: NationConfig; className?: string }> = ({
-  config,
-  className = 'w-4 h-4',
-}) => {
-  const [imgSrc, setImgSrc] = useState<string | undefined>(
-    config.iconUrl || config.fallbackIconUrl
-  );
-  const [hasError, setHasError] = useState(false);
-
-  useEffect(() => {
-    setImgSrc(config.iconUrl || config.fallbackIconUrl);
-    setHasError(false);
-  }, [config.iconUrl, config.fallbackIconUrl]);
-
-  const handleImgError = () => {
-    if (imgSrc !== config.fallbackIconUrl && config.fallbackIconUrl) {
-      setImgSrc(config.fallbackIconUrl);
-    } else {
-      setHasError(true);
-    }
-  };
-
-  if (imgSrc && !hasError) {
-    return (
-      <img
-        src={imgSrc}
-        alt={config.name}
-        className={`${className} object-contain shrink-0 drop-shadow`}
-        loading="eager"
-        onError={handleImgError}
-      />
-    );
-  }
-
-  return <span className="text-xs leading-none shrink-0">{config.iconSymbol}</span>;
-};
 
 export const MetaAnalytics: React.FC<MetaAnalyticsProps> = ({ players, format }) => {
   const [, setRefreshKey] = useState(0);
@@ -62,9 +26,6 @@ export const MetaAnalytics: React.FC<MetaAnalyticsProps> = ({ players, format })
 
   // Calculate nation breakdown
   const nationCounts: Record<string, number> = {};
-  for (const n of VANGUARD_NATIONS) {
-    nationCounts[n.name] = 0;
-  }
 
   for (const p of players) {
     const nation = p.nation || 'Other';
@@ -72,7 +33,7 @@ export const MetaAnalytics: React.FC<MetaAnalyticsProps> = ({ players, format })
   }
 
   const sortedNations = Object.entries(nationCounts)
-    .filter(([_, count]) => count > 0)
+    .filter(([, count]) => count > 0)
     .sort((a, b) => b[1] - a[1]);
 
   // Calculate top deck bosses
@@ -163,7 +124,7 @@ export const MetaAnalytics: React.FC<MetaAnalyticsProps> = ({ players, format })
                           boxShadow: `0 0 10px ${hexToRgba(config.colorCode, 0.25)}`,
                         }}
                       >
-                        <NationIcon config={config} className="w-4.5 h-4.5" />
+                        <NationIcon config={config} className="w-4 h-4" withShadow />
                       </div>
                       <span className="text-white font-semibold">{primaryNationName}</span>
                       {secondaryNationName && secondaryNationName !== primaryNationName && (
@@ -208,7 +169,7 @@ export const MetaAnalytics: React.FC<MetaAnalyticsProps> = ({ players, format })
                 return (
                   <div
                     key={boss.key}
-                    className="flex items-center justify-between p-2.5 rounded-xl bg-gray-850/80 border border-gray-800 hover:border-gray-700 transition-colors"
+                    className="flex items-center justify-between p-2.5 rounded-xl bg-gray-900/80 border border-gray-800 hover:border-gray-700 transition-colors"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="w-5 h-5 rounded-md bg-gray-800 flex items-center justify-center text-xs font-bold text-gray-400 shrink-0">
@@ -223,7 +184,7 @@ export const MetaAnalytics: React.FC<MetaAnalyticsProps> = ({ players, format })
                           }}
                           title={isJP ? `${nationConfig.name} (${nationConfig.thaiName})` : `${nationConfig.thaiName} (${nationConfig.name})`}
                         >
-                          <NationIcon config={nationConfig} className="w-3.5 h-3.5" />
+                          <NationIcon config={nationConfig} className="w-3.5 h-3.5" withShadow />
                         </div>
                       )}
                       <div className="flex items-center gap-1.5 truncate">
@@ -254,7 +215,7 @@ export const MetaAnalytics: React.FC<MetaAnalyticsProps> = ({ players, format })
               })}
             </div>
           ) : (
-            <div className="p-4 rounded-xl bg-gray-850 border border-gray-800 text-center text-gray-500 text-xs">
+            <div className="p-4 rounded-xl bg-gray-900/80 border border-gray-800 text-center text-gray-500 text-xs">
               ผู้เล่นยังไม่ได้ระบุชื่อแวนการ์ดหลัก
             </div>
           )}

@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Match, Player } from '../types';
 import { NationBadge } from './NationBadge';
+import { useToast } from '../contexts/ToastContext';
+import { useEscapeKey } from '../hooks/useEscapeKey';
 import { Trophy, XCircle, X, AlertTriangle, Check } from 'lucide-react';
 
 interface ReportMatchModalProps {
@@ -28,6 +30,7 @@ export const ReportMatchModal: React.FC<ReportMatchModalProps> = ({
   isPastRound = false,
   currentRound,
 }) => {
+  const toast = useToast();
   const [selectedWinnerId, setSelectedWinnerId] = useState<string | null>(null);
   const [selectedDoubleLoss, setSelectedDoubleLoss] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState(false);
@@ -39,9 +42,17 @@ export const ReportMatchModal: React.FC<ReportMatchModalProps> = ({
     }
   }, [match, isOpen]);
 
+  useEscapeKey(isOpen && !submitting, () => {
+    if (match) {
+      setSelectedWinnerId(match.winner_id ?? null);
+      setSelectedDoubleLoss(Boolean(match.is_double_loss));
+    }
+    onClose();
+  });
+
   if (!isOpen || !match || !player1) return null;
 
-  const isBye = match.is_bye || match.is_Bye || !player2;
+  const isBye = match.is_bye || !player2;
 
   const handleSelectPlayer = (playerId: string) => {
     if (submitting) return;
@@ -57,7 +68,6 @@ export const ReportMatchModal: React.FC<ReportMatchModalProps> = ({
 
   const handleCancel = () => {
     if (submitting) return;
-    // Revert to original match result
     if (match) {
       setSelectedWinnerId(match.winner_id ?? null);
       setSelectedDoubleLoss(Boolean(match.is_double_loss));
@@ -68,7 +78,7 @@ export const ReportMatchModal: React.FC<ReportMatchModalProps> = ({
   const handleSave = async () => {
     if (submitting) return;
     if (!selectedWinnerId && !selectedDoubleLoss) {
-      alert('กรุณาเลือกผู้ชนะหรือผลการแข่งขันก่อนกดบันทึก');
+      toast.warning('กรุณาเลือกผู้ชนะหรือผลการแข่งขันก่อนกดบันทึก');
       return;
     }
 
@@ -78,7 +88,7 @@ export const ReportMatchModal: React.FC<ReportMatchModalProps> = ({
       onClose();
     } catch (err) {
       console.error('Failed to save match result:', err);
-      alert('เกิดข้อผิดพลาดในการบันทึกผลการแข่ง กรุณาลองใหม่อีกครั้ง');
+      toast.error('เกิดข้อผิดพลาดในการบันทึกผลการแข่ง กรุณาลองใหม่อีกครั้ง');
     } finally {
       setSubmitting(false);
     }
@@ -134,12 +144,12 @@ export const ReportMatchModal: React.FC<ReportMatchModalProps> = ({
             className={`flex items-center justify-between p-4 rounded-xl border text-left transition-all ${
               selectedWinnerId === player1.id
                 ? 'bg-gradient-to-r from-emerald-950/60 to-[#0e1626] border-emerald-500 ring-2 ring-emerald-500/40 shadow-[0_0_20px_rgba(52,211,153,0.2)]'
-                : 'bg-gray-850 hover:bg-gray-800 border-gray-700/80 hover:border-emerald-500/40 opacity-70 hover:opacity-100'
+                : 'bg-gray-900/80 hover:bg-gray-800 border-gray-700/80 hover:border-emerald-500/40 opacity-70 hover:opacity-100'
             }`}
           >
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-semibold text-gray-400">🍀 #{player1.lucky_draw_number}</span>
+                <span className="text-sm font-semibold text-gray-400">🍀 #{player1.lucky_draw_number ?? '-'}</span>
                 <span className={`font-bold text-base sm:text-lg ${selectedWinnerId === player1.id ? 'text-emerald-200' : 'text-white'}`}>
                   {player1.name}
                 </span>
@@ -175,12 +185,12 @@ export const ReportMatchModal: React.FC<ReportMatchModalProps> = ({
                 className={`flex items-center justify-between p-4 rounded-xl border text-left transition-all ${
                   selectedWinnerId === player2.id
                     ? 'bg-gradient-to-r from-emerald-950/60 to-[#0e1626] border-emerald-500 ring-2 ring-emerald-500/40 shadow-[0_0_20px_rgba(52,211,153,0.2)]'
-                    : 'bg-gray-850 hover:bg-gray-800 border-gray-700/80 hover:border-emerald-500/40 opacity-70 hover:opacity-100'
+                    : 'bg-gray-900/80 hover:bg-gray-800 border-gray-700/80 hover:border-emerald-500/40 opacity-70 hover:opacity-100'
                 }`}
               >
                 <div className="flex flex-col gap-1.5">
                   <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-gray-400">🍀 #{player2.lucky_draw_number}</span>
+                    <span className="text-sm font-semibold text-gray-400">🍀 #{player2.lucky_draw_number ?? '-'}</span>
                     <span className={`font-bold text-base sm:text-lg ${selectedWinnerId === player2.id ? 'text-emerald-200' : 'text-white'}`}>
                       {player2.name}
                     </span>
@@ -230,7 +240,7 @@ export const ReportMatchModal: React.FC<ReportMatchModalProps> = ({
             type="button"
             onClick={handleCancel}
             disabled={submitting}
-            className="px-4 py-2.5 rounded-xl bg-gray-800 hover:bg-gray-750 text-gray-300 hover:text-white text-xs sm:text-sm font-semibold border border-white/5 transition-colors"
+            className="px-4 py-2.5 rounded-xl bg-gray-800 hover:bg-gray-700 text-gray-300 hover:text-white text-xs sm:text-sm font-semibold border border-white/5 transition-colors"
           >
             ยกเลิก (คงผลเดิม)
           </button>

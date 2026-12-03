@@ -1,11 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
-import { supabase } from '../lib/supabase';
-import { Tournament, Player, Match } from '../types';
-import { calculateStandings } from '../utils/tiebreaker';
+import { useTournamentLive } from '../hooks/useTournamentLive';
 import { CountdownTimer } from '../components/CountdownTimer';
 import { StandingsTable } from '../components/StandingsTable';
 import { PairingsList } from '../components/PairingsList';
+import { PageLoader } from '../components/PageLoader';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Maximize,
@@ -19,10 +18,13 @@ import {
 export const TvBroadcastPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
 
-  const [tournament, setTournament] = useState<Tournament | null>(null);
-  const [players, setPlayers] = useState<Player[]>([]);
-  const [matches, setMatches] = useState<Match[]>([]);
-  const [loading, setLoading] = useState(true);
+  const {
+    tournament,
+    players,
+    loading,
+    currentRoundMatches,
+    standings,
+  } = useTournamentLive(id, 'tv');
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [activeDisplayTab, setActiveDisplayTab] = useState<'pairings' | 'standings'>('pairings');
@@ -30,69 +32,11 @@ export const TvBroadcastPage: React.FC = () => {
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
-  const fetchData = async () => {
-    if (!id) return;
-    try {
-      const { data: tData, error: tErr } = await supabase
-        .from('tournaments')
-        .select('*')
-        .eq('id', id)
-        .single();
-      if (tErr) throw tErr;
-      setTournament(tData);
-
-      if (tData.status === 'completed') {
-        setActiveDisplayTab('standings');
-      }
-
-      const { data: pData, error: pErr } = await supabase
-        .from('players')
-        .select('*')
-        .eq('tournament_id', id)
-        .order('lucky_draw_number', { ascending: true });
-      if (pErr) throw pErr;
-      setPlayers(pData || []);
-
-      const { data: mData, error: mErr } = await supabase
-        .from('matches')
-        .select('*')
-        .eq('tournament_id', id)
-        .order('table_number', { ascending: true });
-      if (mErr) throw mErr;
-      setMatches(mData || []);
-    } catch (err) {
-      console.error('Failed to load TV broadcast data:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    fetchData();
-
-    const channel = supabase
-      .channel(`tv:${id}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'tournaments', filter: `id=eq.${id}` },
-        () => fetchData()
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'players', filter: `tournament_id=eq.${id}` },
-        () => fetchData()
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'matches', filter: `tournament_id=eq.${id}` },
-        () => fetchData()
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [id]);
+    if (tournament?.status === 'completed') {
+      setActiveDisplayTab('standings');
+    }
+  }, [tournament?.status]);
 
   useEffect(() => {
     if (!autoScroll) return;
@@ -114,41 +58,34 @@ export const TvBroadcastPage: React.FC = () => {
     return () => clearInterval(interval);
   }, [autoScroll]);
 
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () =>
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
+
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => {});
+      document.documentElement.requestFullscreen().catch(() => {});
     } else {
-      document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => {});
+      document.exitFullscreen().catch(() => {});
     }
   };
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#05070b] flex items-center justify-center text-amber-400">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-12 h-12 border-2 border-amber-500/20 border-t-amber-500 rounded-full animate-spin" />
-          <span className="text-sm font-semibold text-gray-400">กำลังเชื่อมต่อสัญญาณถ่ายทอดสด 1080p...</span>
-        </div>
-      </div>
+      <PageLoader
+        bgClass="bg-[#05070b]"
+        message="กำลังเชื่อมต่อสัญญาณถ่ายทอดสด 1080p..."
+      />
     );
   }
 
   if (!tournament) return null;
 
-  const currentRoundMatches = matches.filter(
-    (m) => m.round_number === tournament.current_round
-  );
-  const isCurrentRoundFullyCompleted =
-    tournament.current_round > 0 &&
-    currentRoundMatches.length > 0 &&
-    currentRoundMatches.every((m) => m.status === 'completed');
-
-  const matchesForStandings =
-    tournament.status === 'completed' || isCurrentRoundFullyCompleted
-      ? matches.filter((m) => m.round_number <= tournament.current_round)
-      : matches.filter((m) => m.round_number < tournament.current_round);
-
-  const standings = calculateStandings(players, matchesForStandings);
   const playerMobileUrl = `${window.location.origin}/tournament/${tournament.id}`;
 
   return (
@@ -158,7 +95,7 @@ export const TvBroadcastPage: React.FC = () => {
         <div className="flex items-center gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-[10px] px-2 py-0.2 rounded-md bg-amber-500/10 text-amber-300 border border-amber-500/20 font-mono font-semibold">
+              <span className="text-[10px] px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-300 border border-amber-500/20 font-mono font-semibold">
                 {tournament.format}
               </span>
             </div>

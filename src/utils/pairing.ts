@@ -45,7 +45,7 @@ export function generateSwissPairings(
   // Build match history set to prevent rematches
   const historySet = new Set<string>();
   for (const m of previousMatches) {
-    if (m.player1_id && m.player2_id && !m.is_bye && !m.is_Bye) {
+    if (m.player1_id && m.player2_id && !m.is_bye) {
       historySet.add(`${m.player1_id}:${m.player2_id}`);
       historySet.add(`${m.player2_id}:${m.player1_id}`);
     }
@@ -136,7 +136,7 @@ export function generateSwissPairings(
     generatedMatches.push({
       tournament_id: tournamentId,
       round_number: roundNumber,
-      table_number: tableNumber++,
+      table_number: tableNumber,
       player1_id: byePlayer.id,
       player2_id: null,
       winner_id: byePlayer.id,

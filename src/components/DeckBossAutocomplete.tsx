@@ -262,7 +262,7 @@ export const DeckBossAutocomplete: React.FC<DeckBossAutocompleteProps> = ({
 
       {/* Autocomplete Dropdown */}
       {isOpen && !disabled && (
-        <div className="absolute left-0 right-0 mt-1.5 z-50 bg-[#0d131f] border border-amber-500/25 rounded-xl shadow-[0_16px_40px_rgba(0,0,0,0.85)] backdrop-blur-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        <div className="absolute left-0 right-0 mt-1.5 z-50 bg-[#0d131f] border border-amber-500/25 rounded-xl shadow-[0_16px_40px_rgba(0,0,0,0.85)] backdrop-blur-xl overflow-hidden animate-fade-in">
           {/* Header count info */}
           <div className="px-3.5 py-2 bg-white/[0.03] border-b border-white/[0.06] flex items-center justify-between text-[11px] text-gray-400">
             <div className="flex items-center gap-1.5">
