@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   Hourglass,
-  Loader2,
   ShieldAlert,
   Swords,
   Trophy,
@@ -11,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Match, Player } from '../types';
 import { NationBadge } from './NationBadge';
+import { ConfirmModal } from './ConfirmModal';
 
 interface PlayerMatchActionCardProps {
   match: Match;
@@ -34,7 +34,7 @@ export const PlayerMatchActionCard: React.FC<PlayerMatchActionCardProps> = ({
   onDispute,
 }) => {
   const [confirmAction, setConfirmAction] = useState<
-    null | 'win' | 'double_loss' | 'confirm' | 'dispute'
+    null | 'win' | 'confirm' | 'dispute'
   >(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -182,135 +182,121 @@ export const PlayerMatchActionCard: React.FC<PlayerMatchActionCardProps> = ({
                   </div>
                 </div>
 
-                {confirmAction === 'confirm' || confirmAction === 'dispute' ? (
-                  <div className="p-3 rounded-xl bg-black/50 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <span className="text-xs text-gray-200 font-semibold">
-                      {confirmAction === 'confirm'
-                        ? 'ยืนยันว่าผลการแข่งขันนี้ถูกต้องใช่หรือไม่?'
-                        : 'ต้องการโต้แย้งผลนี้และแจ้งให้แอดมินตรวจสอบใช่หรือไม่?'}
-                    </span>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        disabled={submitting}
-                        onClick={() => setConfirmAction(null)}
-                        className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-gray-200 font-semibold"
-                      >
-                        ยกเลิก
-                      </button>
-                      <button
-                        type="button"
-                        disabled={submitting}
-                        onClick={() =>
-                          runAction(() =>
-                            confirmAction === 'confirm'
-                              ? onConfirm(match.id)
-                              : onDispute(match.id)
-                          )
-                        }
-                        className={`px-3.5 py-1.5 rounded-lg text-xs font-black flex items-center gap-1.5 ${
-                          confirmAction === 'confirm'
-                            ? 'bg-emerald-500 hover:bg-emerald-400 text-gray-950'
-                            : 'bg-rose-600 hover:bg-rose-500 text-white'
-                        }`}
-                      >
-                        {submitting && (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        )}
-                        <span>ยืนยัน</span>
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => setConfirmAction('confirm')}
-                      className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-gray-950 font-black text-xs sm:text-sm flex items-center gap-1.5 shadow-md transition-all active:scale-95"
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>ยืนยันผลถูกต้อง</span>
-                    </button>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => setConfirmAction('confirm')}
+                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-gray-950 font-black text-xs sm:text-sm flex items-center gap-1.5 shadow-md transition-all active:scale-95 cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>ยืนยันผลถูกต้อง</span>
+                  </button>
 
-                    <button
-                      type="button"
-                      disabled={submitting}
-                      onClick={() => setConfirmAction('dispute')}
-                      className="px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/35 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition-all"
-                    >
-                      <ShieldAlert className="w-4 h-4" />
-                      <span>โต้แย้งผล (แจ้งแอดมิน)</span>
-                    </button>
-                  </div>
-                )}
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => setConfirmAction('dispute')}
+                    className="px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/35 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition-all cursor-pointer"
+                  >
+                    <ShieldAlert className="w-4 h-4" />
+                    <span>โต้แย้งผล (แจ้งแอดมิน)</span>
+                  </button>
+                </div>
               </div>
             )
-          ) : confirmAction === 'win' || confirmAction === 'double_loss' ? (
-            <div className="p-3.5 rounded-xl bg-black/50 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <span className="text-xs sm:text-sm text-gray-200 font-semibold">
-                {confirmAction === 'win'
-                  ? `ยืนยันส่งผลว่า "${myPlayer.name}" ชนะในโต๊ะนี้?`
-                  : 'ยืนยันส่งผล "แพ้คู่ (Double Loss)" ในโต๊ะนี้?'}
-              </span>
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => setConfirmAction(null)}
-                  className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs text-gray-200 font-semibold"
-                >
-                  ยกเลิก
-                </button>
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() =>
-                    runAction(() =>
-                      onReport(match.id, confirmAction === 'double_loss')
-                    )
-                  }
-                  className={`px-4 py-1.5 rounded-lg text-xs font-black flex items-center gap-1.5 ${
-                    confirmAction === 'win'
-                      ? 'bg-emerald-500 hover:bg-emerald-400 text-gray-950'
-                      : 'bg-rose-600 hover:bg-rose-500 text-white'
-                  }`}
-                >
-                  {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>ยืนยันส่งผล</span>
-                </button>
-              </div>
-            </div>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-gray-400">
                 ผู้ชนะเป็นผู้ส่งผลการแข่งขัน จากนั้นให้ฝั่งแพ้กดยืนยัน
               </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => setConfirmAction('win')}
-                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-gray-950 font-black text-xs sm:text-sm flex items-center gap-1.5 shadow-md transition-all active:scale-95"
-                >
-                  <Trophy className="w-4 h-4" />
-                  <span>ฉันชนะ (ส่งผลแข่ง)</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => setConfirmAction('double_loss')}
-                  className="px-3.5 py-2 rounded-xl bg-rose-950/50 hover:bg-rose-900/60 text-rose-300 border border-rose-500/30 font-semibold text-xs sm:text-sm flex items-center gap-1.5 transition-all"
-                >
-                  <XCircle className="w-4 h-4" />
-                  <span>แจ้งแพ้คู่</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => setConfirmAction('win')}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-gray-950 font-black text-xs sm:text-sm flex items-center gap-1.5 shadow-md transition-all active:scale-95 cursor-pointer"
+              >
+                <Trophy className="w-4 h-4" />
+                <span>ฉันชนะ (ส่งผลแข่ง)</span>
+              </button>
             </div>
           )}
         </div>
       )}
+
+      {/* Alert Modal ยืนยันก่อนส่งผล / ยืนยันผล / โต้แย้งผล */}
+      <ConfirmModal
+        isOpen={confirmAction !== null}
+        onClose={() => !submitting && setConfirmAction(null)}
+        onConfirm={() => {
+          if (confirmAction === 'win') {
+            return runAction(() => onReport(match.id, false));
+          }
+          if (confirmAction === 'confirm') {
+            return runAction(() => onConfirm(match.id));
+          }
+          if (confirmAction === 'dispute') {
+            return runAction(() => onDispute(match.id));
+          }
+        }}
+        isLoading={submitting}
+        variant={confirmAction === 'dispute' ? 'danger' : 'success'}
+        title={
+          confirmAction === 'win'
+            ? 'ยืนยันการส่งผลการแข่งขัน'
+            : confirmAction === 'confirm'
+              ? 'ยืนยันผลการแข่งขันถูกต้อง'
+              : 'ยืนยันการโต้แย้งผลการแข่งขัน'
+        }
+        confirmText={
+          confirmAction === 'win'
+            ? 'ยืนยันส่งผลชนะ'
+            : confirmAction === 'confirm'
+              ? 'ยืนยันผลถูกต้อง'
+              : 'ยืนยันแจ้งแอดมิน'
+        }
+        cancelText="ยกเลิก"
+        icon={
+          confirmAction === 'dispute' ? (
+            <ShieldAlert className="w-5 h-5 text-rose-400" />
+          ) : confirmAction === 'confirm' ? (
+            <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+          ) : (
+            <Trophy className="w-5 h-5 text-emerald-400" />
+          )
+        }
+        description={
+          confirmAction === 'win' ? (
+            <span>
+              คุณแน่ใจหรือไม่ว่าต้องการส่งผลว่า{' '}
+              <strong className="text-emerald-300">{myPlayer.name}</strong>{' '}
+              เป็นผู้ชนะในโต๊ะที่ {match.table_number} (รอบที่{' '}
+              {match.round_number})?
+            </span>
+          ) : confirmAction === 'confirm' ? (
+            <span>
+              คุณยืนยันว่าผลการแข่งขันโต๊ะที่ {match.table_number} (
+              <strong className="text-amber-300">
+                {match.reported_is_double_loss
+                  ? 'แพ้คู่ (Double Loss)'
+                  : `${reportedWinnerName} ชนะ`}
+              </strong>
+              ) ถูกต้องใช่หรือไม่?
+            </span>
+          ) : (
+            <span>
+              ต้องการโต้แย้งผลการแข่งขันโต๊ะที่ {match.table_number} และแจ้งให้แอดมินตรวจสอบใช่หรือไม่?
+            </span>
+          )
+        }
+        warningText={
+          confirmAction === 'win'
+            ? 'หลังส่งผลแล้ว ระบบจะแจ้งให้คู่แข่งกดยืนยันผล (หากส่งผิด กรุณาแจ้งแอดมิน)'
+            : confirmAction === 'dispute'
+              ? 'แมตช์นี้จะถูกทำเครื่องหมายว่าผลขัดแย้ง และรอแอดมินตัดสินผลให้'
+              : undefined
+        }
+      />
     </div>
   );
 };

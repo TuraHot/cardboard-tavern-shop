@@ -112,6 +112,106 @@ export const PlayerTournamentPage: React.FC = () => {
     );
   }
 
+  const myPlayer = user
+    ? allPlayers.find((p) => p.user_id === user.id)
+    : undefined;
+  const isPendingReg = myPlayer?.registration_status === "pending";
+  const isApprovedReg =
+    Boolean(myPlayer) &&
+    (myPlayer?.registration_status ?? "approved") === "approved";
+  const maxPlayers = tournament.max_players || 20;
+  const isAtCapacity = players.length >= maxPlayers;
+
+  const myActivePlayer =
+    tournament.status === "ongoing" &&
+    user &&
+    myPlayer &&
+    isApprovedReg &&
+    !myPlayer.is_dropped
+      ? myPlayer
+      : undefined;
+
+  const myCurrentMatch = myActivePlayer
+    ? currentRoundMatches.find(
+        (m) =>
+          m.player1_id === myActivePlayer.id ||
+          m.player2_id === myActivePlayer.id,
+      )
+    : undefined;
+
+  const myOpponent =
+    myCurrentMatch && myActivePlayer
+      ? players.find(
+          (p) =>
+            p.id ===
+            (myCurrentMatch.player1_id === myActivePlayer.id
+              ? myCurrentMatch.player2_id
+              : myCurrentMatch.player1_id),
+        )
+      : undefined;
+
+  const primaryTabLabel =
+    tournament.status === "registering"
+      ? "เข้าร่วมการแข่งขัน"
+      : myCurrentMatch
+        ? "การแข่งขันของคุณ"
+        : "ตารางการแข่งขัน";
+
+  const openRegisterModal = () => {
+    setRegName(profile?.username || user?.email?.split("@")[0] || "");
+    setRegNation("");
+    setRegDeckBoss("");
+    setRegModalMode("add");
+  };
+
+  const openEditModal = () => {
+    if (!myPlayer || myPlayer.registration_status !== "pending") return;
+    setRegName(myPlayer.name);
+    setRegNation(myPlayer.nation);
+    setRegDeckBoss(myPlayer.deck_boss || "");
+    setRegModalMode("edit");
+  };
+
+  const handleReportMatch = async (matchId: string, isDoubleLoss: boolean) => {
+    try {
+      const { error } = await supabase.rpc("report_match_result", {
+        p_match_id: matchId,
+        p_is_double_loss: isDoubleLoss,
+      });
+      if (error) throw error;
+      toast.success("ส่งผลการแข่งขันแล้ว รอคู่แข่งกดยืนยันผล");
+      await refetch();
+    } catch (err: unknown) {
+      toast.error("ไม่สามารถส่งผลการแข่งขันได้: " + getErrorMessage(err));
+    }
+  };
+
+  const handleConfirmMatch = async (matchId: string) => {
+    try {
+      const { error } = await supabase.rpc("confirm_match_result", {
+        p_match_id: matchId,
+      });
+      if (error) throw error;
+      toast.success("ยืนยันผลการแข่งขันเรียบร้อยแล้ว");
+      await refetch();
+    } catch (err: unknown) {
+      toast.error("ไม่สามารถยืนยันผลการแข่งขันได้: " + getErrorMessage(err));
+    }
+  };
+
+  const handleDisputeMatch = async (matchId: string) => {
+    try {
+      const { error } = await supabase.rpc("dispute_match_result", {
+        p_match_id: matchId,
+      });
+      if (error) throw error;
+      toast.warning("แจ้งแย้งผลการแข่งขันแล้ว กรุณารอแอดมินตรวจสอบ");
+      await refetch();
+    } catch (err: unknown) {
+      toast.error("ไม่สามารถแจ้งแย้งได้: " + getErrorMessage(err));
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#06080d] text-gray-100 flex flex-col">
       <Navbar tournamentName={tournament.name} />
@@ -169,236 +269,6 @@ export const PlayerTournamentPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Self-Registration Card (when registering) */}
-        {tournament.status === "registering" && (() => {
-          const myPlayer = user
-            ? allPlayers.find((p) => p.user_id === user.id)
-            : undefined;
-          const isPendingReg = myPlayer?.registration_status === "pending";
-          const isApprovedReg =
-            Boolean(myPlayer) &&
-            (myPlayer?.registration_status ?? "approved") === "approved";
-          const maxPlayers = tournament.max_players || 20;
-          const isAtCapacity = players.length >= maxPlayers;
-
-          const openRegisterModal = () => {
-            setRegName(
-              profile?.username || user?.email?.split("@")[0] || "",
-            );
-            setRegNation("");
-            setRegDeckBoss("");
-            setRegModalMode("add");
-          };
-
-          const openEditModal = () => {
-            if (!myPlayer || myPlayer.registration_status !== "pending") return;
-            setRegName(myPlayer.name);
-            setRegNation(myPlayer.nation);
-            setRegDeckBoss(myPlayer.deck_boss || "");
-            setRegModalMode("edit");
-          };
-
-          return (
-            <div className="mb-6 rounded-2xl border border-white/[0.08] bg-[#0c121e]/90 p-4 sm:p-5 shadow-xl">
-              <div className="flex items-center justify-between gap-2 flex-wrap mb-3">
-                <div className="flex items-center gap-2">
-                  <UserPlus className="w-4 h-4 text-amber-400" />
-                  <h2 className="text-sm sm:text-base font-bold text-white">
-                    ลงทะเบียนเข้าร่วมการแข่งขัน
-                  </h2>
-                </div>
-                <span className="text-xs px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-gray-300 font-mono">
-                  อนุมัติแล้ว {players.length}/{maxPlayers} คน
-                </span>
-              </div>
-
-              {!user ? (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-black/35 border border-white/[0.06]">
-                  <p className="text-xs sm:text-sm text-gray-300">
-                    กรุณาเข้าสู่ระบบหรือสมัครสมาชิก (ยืนยันอีเมลแล้ว)
-                    เพื่อลงทะเบียนเข้าแข่งขันและรายงานผลด้วยตนเอง
-                  </p>
-                  <Link
-                    to="/login"
-                    className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-gray-950 font-black text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 shrink-0 transition-all"
-                  >
-                    <LogIn className="w-4 h-4" />
-                    <span>เข้าสู่ระบบ / สมัครสมาชิก</span>
-                  </Link>
-                </div>
-              ) : isPendingReg && myPlayer ? (
-                <div className="p-3.5 rounded-xl bg-amber-950/30 border border-amber-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-2 text-amber-300 font-bold text-xs sm:text-sm">
-                      <Clock className="w-4 h-4 shrink-0" />
-                      <span>คำขอสมัครของคุณอยู่ระหว่างรอแอดมินอนุมัติ</span>
-                    </div>
-                    <div className="flex items-center gap-2.5 flex-wrap text-xs text-gray-200">
-                      <span className="font-bold text-white">{myPlayer.name}</span>
-                      <NationBadge
-                        nation={myPlayer.nation}
-                        deckBoss={myPlayer.deck_boss}
-                        format={tournament.format}
-                        size="sm"
-                      />
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 self-end sm:self-auto">
-                    <button
-                      type="button"
-                      onClick={openEditModal}
-                      className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-gray-200 border border-white/10 text-xs font-bold inline-flex items-center gap-1 transition-all"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                      <span>แก้ไข</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsWithdrawModalOpen(true)}
-                      className="px-3 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 text-rose-200 border border-rose-500/30 text-xs font-bold inline-flex items-center gap-1 transition-all"
-                    >
-                      <UserMinus className="w-3.5 h-3.5" />
-                      <span>ถอนตัว</span>
-                    </button>
-                  </div>
-                </div>
-              ) : isApprovedReg && myPlayer ? (
-                <div className="p-3.5 rounded-xl bg-emerald-950/30 border border-emerald-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-2 text-emerald-300 font-bold text-xs sm:text-sm">
-                      <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      <span>แอดมินอนุมัติการสมัครของคุณแล้ว</span>
-                      <span className="font-mono text-xs px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/30 text-emerald-200">
-                        🍀 #{myPlayer.lucky_draw_number ?? "-"}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2.5 flex-wrap text-xs text-gray-200">
-                      <span className="font-bold text-white">{myPlayer.name}</span>
-                      <NationBadge
-                        nation={myPlayer.nation}
-                        deckBoss={myPlayer.deck_boss}
-                        format={tournament.format}
-                        size="sm"
-                      />
-                    </div>
-                    <p className="text-[11px] text-emerald-200/75">
-                      หากต้องการแก้ไขชื่อ ประเทศ หรือแวนการ์ดหลัก กรุณาแจ้งแอดมิน
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 self-end sm:self-auto">
-                    <button
-                      type="button"
-                      onClick={() => setIsWithdrawModalOpen(true)}
-                      className="px-3 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 text-rose-200 border border-rose-500/30 text-xs font-bold inline-flex items-center gap-1 transition-all"
-                    >
-                      <UserMinus className="w-3.5 h-3.5" />
-                      <span>ถอนตัว</span>
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-black/35 border border-white/[0.06]">
-                  <p className="text-xs sm:text-sm text-gray-300">
-                    {isAtCapacity
-                      ? `ขณะนี้จำนวนผู้เล่นเต็มโควตาแล้ว (${players.length}/${maxPlayers} คน)`
-                      : "กรอกชื่อที่ใช้แข่ง (ดึงจากชื่อผู้ใช้ให้อัตโนมัติ) พร้อมเลือกประเทศและแวนการ์ดหลักที่ใช้ในงานนี้"}
-                  </p>
-                  <button
-                    type="button"
-                    disabled={isAtCapacity}
-                    onClick={openRegisterModal}
-                    className={`px-4 py-2 rounded-xl font-black text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 shrink-0 transition-all ${
-                      isAtCapacity
-                        ? "bg-white/[0.05] text-gray-500 border border-white/10 cursor-not-allowed"
-                        : "bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-gray-950 shadow-[0_0_15px_rgba(245,158,11,0.25)]"
-                    }`}
-                  >
-                    <UserPlus className="w-4 h-4" />
-                    <span>{isAtCapacity ? "ผู้เล่นเต็มแล้ว" : "สมัครเข้าแข่งขัน"}</span>
-                  </button>
-                </div>
-              )}
-            </div>
-          );
-        })()}
-
-        {/* Player Match Action Card (when ongoing & matched in current round) */}
-        {tournament.status === "ongoing" && user && (() => {
-          const myPlayer = allPlayers.find(
-            (p) =>
-              p.user_id === user.id &&
-              (p.registration_status ?? "approved") === "approved" &&
-              !p.is_dropped,
-          );
-          if (!myPlayer) return null;
-
-          const myCurrentMatch = currentRoundMatches.find(
-            (m) => m.player1_id === myPlayer.id || m.player2_id === myPlayer.id,
-          );
-          if (!myCurrentMatch) return null;
-
-          const opponentId =
-            myCurrentMatch.player1_id === myPlayer.id
-              ? myCurrentMatch.player2_id
-              : myCurrentMatch.player1_id;
-          const opponent = opponentId
-            ? players.find((p) => p.id === opponentId)
-            : undefined;
-
-          const handleReportMatch = async (matchId: string, isDoubleLoss: boolean) => {
-            try {
-              const { error } = await supabase.rpc("report_match_result", {
-                p_match_id: matchId,
-                p_is_double_loss: isDoubleLoss,
-              });
-              if (error) throw error;
-              toast.success("ส่งผลการแข่งขันแล้ว รอคู่แข่งกดยืนยันผล");
-              await refetch();
-            } catch (err: unknown) {
-              toast.error("ไม่สามารถส่งผลการแข่งขันได้: " + getErrorMessage(err));
-            }
-          };
-
-          const handleConfirmMatch = async (matchId: string) => {
-            try {
-              const { error } = await supabase.rpc("confirm_match_result", {
-                p_match_id: matchId,
-              });
-              if (error) throw error;
-              toast.success("ยืนยันผลการแข่งขันเรียบร้อยแล้ว");
-              await refetch();
-            } catch (err: unknown) {
-              toast.error("ไม่สามารถยืนยันผลการแข่งขันได้: " + getErrorMessage(err));
-            }
-          };
-
-          const handleDisputeMatch = async (matchId: string) => {
-            try {
-              const { error } = await supabase.rpc("dispute_match_result", {
-                p_match_id: matchId,
-              });
-              if (error) throw error;
-              toast.warning("แจ้งแย้งผลการแข่งขันแล้ว กรุณารอแอดมินตรวจสอบ");
-              await refetch();
-            } catch (err: unknown) {
-              toast.error("ไม่สามารถแจ้งแย้งได้: " + getErrorMessage(err));
-            }
-          };
-
-          return (
-            <PlayerMatchActionCard
-              match={myCurrentMatch}
-              myPlayer={myPlayer}
-              opponent={opponent}
-              currentUserId={user.id}
-              format={tournament.format}
-              onReport={handleReportMatch}
-              onConfirm={handleConfirmMatch}
-              onDispute={handleDisputeMatch}
-            />
-          );
-        })()}
-
         {/* Tab Navigation */}
         <div className="flex items-center gap-2 mb-6 border-b border-white/[0.06] pb-3 overflow-x-auto">
           <button
@@ -409,9 +279,13 @@ export const PlayerTournamentPage: React.FC = () => {
                 : "bg-white/[0.03] hover:bg-white/[0.06] text-gray-400 hover:text-white border border-white/[0.04]"
             }`}
           >
-            <Swords className="w-4 h-4" />
-            <span>ตารางการแข่งขัน</span>
-            {currentRoundMatches.length > 0 && (
+            {tournament.status === "registering" ? (
+              <UserPlus className="w-4 h-4" />
+            ) : (
+              <Swords className="w-4 h-4" />
+            )}
+            <span>{primaryTabLabel}</span>
+            {!myCurrentMatch && currentRoundMatches.length > 0 && (
               <span
                 className={`text-[11px] px-2 py-0.5 rounded-full font-mono ${
                   activeTab === "pairings"
@@ -460,19 +334,146 @@ export const PlayerTournamentPage: React.FC = () => {
           )}
         </div>
 
-        {/* Tab 1: Pairings View */}
+        {/* Tab 1: Registration / Your Match & Pairings View */}
         {activeTab === "pairings" && (
           <div>
             {tournament.status === "registering" ? (
-              <div className="p-16 text-center rounded-3xl bg-[#0c121e]/80 border border-white/[0.06]">
-                <Swords className="w-12 h-12 text-amber-400 mx-auto mb-3 opacity-60" />
-                <h3 className="text-lg font-bold text-white mb-2">
-                  ยังไม่เริ่มการแข่งขันรอบที่ 1
-                </h3>
-                <p className="text-gray-400 text-xs max-w-md mx-auto mb-6">
-                  ขณะนี้อยู่ในช่วงเปิดรับสมัคร
-                </p>
+              <div className="rounded-3xl border border-white/[0.08] bg-[#0c121e]/90 p-5 sm:p-6 shadow-xl">
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-4">
+                  <div className="flex items-center gap-2.5">
+                    <UserPlus className="w-5 h-5 text-amber-400" />
+                    <div>
+                      <h2 className="text-base sm:text-lg font-bold text-white">
+                        เข้าร่วมการแข่งขัน
+                      </h2>
+                      <p className="text-xs text-gray-400">
+                        ขณะนี้อยู่ในช่วงเปิดรับสมัคร ยังไม่เริ่มการแข่งขันรอบที่ 1
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-xs px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-gray-300 font-mono">
+                    อนุมัติแล้ว {players.length}/{maxPlayers} คน
+                  </span>
+                </div>
+
+                {!user ? (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-black/35 border border-white/[0.06]">
+                    <p className="text-xs sm:text-sm text-gray-300">
+                      กรุณาเข้าสู่ระบบหรือสมัครสมาชิก (ยืนยันอีเมลแล้ว)
+                      เพื่อลงทะเบียนเข้าแข่งขันและรายงานผลด้วยตนเอง
+                    </p>
+                    <Link
+                      to="/login"
+                      className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-gray-950 font-black text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 shrink-0 transition-all"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      <span>เข้าสู่ระบบ / สมัครสมาชิก</span>
+                    </Link>
+                  </div>
+                ) : isPendingReg && myPlayer ? (
+                  <div className="p-4 rounded-2xl bg-amber-950/30 border border-amber-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2 text-amber-300 font-bold text-xs sm:text-sm">
+                        <Clock className="w-4 h-4 shrink-0" />
+                        <span>คำขอสมัครของคุณอยู่ระหว่างรอแอดมินอนุมัติ</span>
+                      </div>
+                      <div className="flex items-center gap-2.5 flex-wrap text-xs text-gray-200">
+                        <span className="font-bold text-white">{myPlayer.name}</span>
+                        <NationBadge
+                          nation={myPlayer.nation}
+                          deckBoss={myPlayer.deck_boss}
+                          format={tournament.format}
+                          size="sm"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 self-end sm:self-auto">
+                      <button
+                        type="button"
+                        onClick={openEditModal}
+                        className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-gray-200 border border-white/10 text-xs font-bold inline-flex items-center gap-1 transition-all"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                        <span>แก้ไข</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsWithdrawModalOpen(true)}
+                        className="px-3 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 text-rose-200 border border-rose-500/30 text-xs font-bold inline-flex items-center gap-1 transition-all"
+                      >
+                        <UserMinus className="w-3.5 h-3.5" />
+                        <span>ถอนตัว</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : isApprovedReg && myPlayer ? (
+                  <div className="p-4 rounded-2xl bg-emerald-950/30 border border-emerald-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2 text-emerald-300 font-bold text-xs sm:text-sm">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>แอดมินอนุมัติการสมัครของคุณแล้ว</span>
+                        <span className="font-mono text-xs px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-500/30 text-emerald-200">
+                          🍀 #{myPlayer.lucky_draw_number ?? "-"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2.5 flex-wrap text-xs text-gray-200">
+                        <span className="font-bold text-white">{myPlayer.name}</span>
+                        <NationBadge
+                          nation={myPlayer.nation}
+                          deckBoss={myPlayer.deck_boss}
+                          format={tournament.format}
+                          size="sm"
+                        />
+                      </div>
+                      <p className="text-[11px] text-emerald-200/75">
+                        หากต้องการแก้ไขชื่อ ประเทศ หรือแวนการ์ดหลัก กรุณาแจ้งแอดมิน
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 self-end sm:self-auto">
+                      <button
+                        type="button"
+                        onClick={() => setIsWithdrawModalOpen(true)}
+                        className="px-3 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 text-rose-200 border border-rose-500/30 text-xs font-bold inline-flex items-center gap-1 transition-all"
+                      >
+                        <UserMinus className="w-3.5 h-3.5" />
+                        <span>ถอนตัว</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-black/35 border border-white/[0.06]">
+                    <p className="text-xs sm:text-sm text-gray-300">
+                      {isAtCapacity
+                        ? `ขณะนี้จำนวนผู้เล่นเต็มโควตาแล้ว (${players.length}/${maxPlayers} คน)`
+                        : "กรอกชื่อที่ใช้แข่ง (ดึงจากชื่อผู้ใช้ให้อัตโนมัติ) พร้อมเลือกประเทศและแวนการ์ดหลักที่ใช้ในงานนี้"}
+                    </p>
+                    <button
+                      type="button"
+                      disabled={isAtCapacity}
+                      onClick={openRegisterModal}
+                      className={`px-4 py-2 rounded-xl font-black text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 shrink-0 transition-all ${
+                        isAtCapacity
+                          ? "bg-white/[0.05] text-gray-500 border border-white/10 cursor-not-allowed"
+                          : "bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-gray-950 shadow-[0_0_15px_rgba(245,158,11,0.25)]"
+                      }`}
+                    >
+                      <UserPlus className="w-4 h-4" />
+                      <span>{isAtCapacity ? "ผู้เล่นเต็มแล้ว" : "สมัครเข้าแข่งขัน"}</span>
+                    </button>
+                  </div>
+                )}
               </div>
+            ) : myActivePlayer && myCurrentMatch && user ? (
+              <PlayerMatchActionCard
+                match={myCurrentMatch}
+                myPlayer={myActivePlayer}
+                opponent={myOpponent}
+                currentUserId={user.id}
+                format={tournament.format}
+                onReport={handleReportMatch}
+                onConfirm={handleConfirmMatch}
+                onDispute={handleDisputeMatch}
+              />
             ) : (
               <div>
                 <div className="flex items-center justify-between flex-wrap gap-3 mb-4">

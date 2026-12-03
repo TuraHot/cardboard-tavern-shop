@@ -9,23 +9,36 @@ import {
   Clock,
   CheckCircle2,
   ExternalLink,
+  KeyRound,
+  Lock,
 } from "lucide-react";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../contexts/AuthContext";
 import { useToast } from "../contexts/ToastContext";
 import { getErrorMessage } from "../utils/errors";
 import { formatEventDate } from "../utils/tournaments";
+import {
+  calculateStandings,
+  getOfficialMatchesForStandings,
+} from "../utils/tiebreaker";
+import { ensureNationsLoaded } from "../utils/nations";
+import { ensureBossesLoaded } from "../utils/bosses";
 import { Navbar } from "../components/Navbar";
 import { Footer } from "../components/Footer";
 import { PageLoader } from "../components/PageLoader";
 import { NationBadge } from "../components/NationBadge";
-import type { Player, Tournament } from "../types";
+import type { Match, Player, Tournament } from "../types";
 
 interface PlayerHistoryRow extends Player {
   tournaments: Pick<
     Tournament,
-    "id" | "name" | "format" | "status" | "event_date" | "created_at"
+    "id" | "name" | "format" | "status" | "current_round" | "event_date" | "created_at"
   > | null;
+}
+
+interface PlayerRankSummary {
+  rank: number;
+  totalPlayers: number;
 }
 
 export const ProfilePage: React.FC = () => {
@@ -35,6 +48,7 @@ export const ProfilePage: React.FC = () => {
     isAdmin,
     loading: authLoading,
     updateProfile,
+    updatePassword,
   } = useAuth();
   const toast = useToast();
 
@@ -42,7 +56,14 @@ export const ProfilePage: React.FC = () => {
   const [phone, setPhone] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [savingPassword, setSavingPassword] = useState(false);
+
   const [history, setHistory] = useState<PlayerHistoryRow[]>([]);
+  const [ranksByPlayerId, setRanksByPlayerId] = useState<
+    Record<string, PlayerRankSummary>
+  >({});
   const [loadingHistory, setLoadingHistory] = useState(true);
 
   useEffect(() => {
@@ -63,16 +84,104 @@ export const ProfilePage: React.FC = () => {
     const loadHistory = async () => {
       setLoadingHistory(true);
       try {
-        const { data, error } = await supabase
-          .from("players")
-          .select(
-            "*, tournaments(id, name, format, status, event_date, created_at)",
-          )
-          .eq("user_id", user.id)
-          .order("created_at", { ascending: false });
+        const [historyRes] = await Promise.all([
+          supabase
+            .from("players")
+            .select(
+              "*, tournaments(id, name, format, status, current_round, event_date, created_at)",
+            )
+            .eq("user_id", user.id)
+            .order("created_at", { ascending: false }),
+          ensureNationsLoaded(),
+          ensureBossesLoaded(),
+        ]);
 
-        if (!error && active) {
-          setHistory((data || []) as PlayerHistoryRow[]);
+        if (historyRes.error || !active) return;
+        const rows = (historyRes.data || []) as PlayerHistoryRow[];
+        setHistory(rows);
+
+        const rankedTournamentIds = Array.from(
+          new Set(
+            rows
+              .filter(
+                (r) =>
+                  (r.registration_status ?? "approved") === "approved" &&
+                  r.tournaments &&
+                  (r.tournaments.status === "ongoing" ||
+                    r.tournaments.status === "completed"),
+              )
+              .map((r) => r.tournament_id),
+          ),
+        );
+
+        if (rankedTournamentIds.length === 0) {
+          if (active) setRanksByPlayerId({});
+          return;
+        }
+
+        const [allPlayersRes, allMatchesRes] = await Promise.all([
+          supabase
+            .from("players")
+            .select("*")
+            .in("tournament_id", rankedTournamentIds),
+          supabase
+            .from("matches")
+            .select("*")
+            .in("tournament_id", rankedTournamentIds),
+        ]);
+
+        if (!active || allPlayersRes.error || allMatchesRes.error) return;
+
+        const playersByTournament = new Map<string, Player[]>();
+        for (const p of (allPlayersRes.data || []) as Player[]) {
+          if ((p.registration_status ?? "approved") !== "approved") continue;
+          const list = playersByTournament.get(p.tournament_id) || [];
+          list.push(p);
+          playersByTournament.set(p.tournament_id, list);
+        }
+
+        const matchesByTournament = new Map<string, Match[]>();
+        for (const m of (allMatchesRes.data || []) as Match[]) {
+          const list = matchesByTournament.get(m.tournament_id) || [];
+          list.push(m);
+          matchesByTournament.set(m.tournament_id, list);
+        }
+
+        const computedRanks: Record<string, PlayerRankSummary> = {};
+        for (const row of rows) {
+          const tourney = row.tournaments;
+          if (
+            !tourney ||
+            (row.registration_status ?? "approved") !== "approved" ||
+            (tourney.status !== "ongoing" && tourney.status !== "completed")
+          ) {
+            continue;
+          }
+
+          const tPlayers = playersByTournament.get(row.tournament_id) || [];
+          const tMatches = matchesByTournament.get(row.tournament_id) || [];
+          if (tPlayers.length === 0) continue;
+
+          const officialMatches = getOfficialMatchesForStandings(
+            tourney,
+            tMatches,
+          );
+          if (tourney.status === "ongoing" && officialMatches.length === 0) {
+            continue;
+          }
+
+          const standings = calculateStandings(tPlayers, officialMatches);
+          const myStanding = standings.find((s) => s.player.id === row.id);
+          if (myStanding) {
+            computedRanks[row.id] = {
+              rank: myStanding.rank,
+              totalPlayers: standings.length,
+            };
+          }
+        }
+
+        if (active) {
+          setRanksByPlayerId(computedRanks);
         }
       } catch (err) {
         console.error("Failed to fetch player history:", err);
@@ -123,6 +232,37 @@ export const ProfilePage: React.FC = () => {
     }
   };
 
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingPassword) return;
+
+    if (newPassword.length < 6) {
+      toast.warning("รหัสผ่านใหม่ต้องมีอย่างน้อย 6 ตัวอักษร");
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      toast.warning("รหัสผ่านใหม่และยืนยันรหัสผ่านไม่ตรงกัน");
+      return;
+    }
+
+    setSavingPassword(true);
+    try {
+      await updatePassword(newPassword);
+      setNewPassword("");
+      setConfirmNewPassword("");
+      toast.success("เปลี่ยนรหัสผ่านเรียบร้อยแล้ว");
+    } catch (err: unknown) {
+      const msg = getErrorMessage(err, "ไม่สามารถเปลี่ยนรหัสผ่านได้");
+      if (msg.toLowerCase().includes("different from the old password")) {
+        toast.warning("รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสผ่านเดิม");
+      } else {
+        toast.error("ไม่สามารถเปลี่ยนรหัสผ่านได้: " + msg);
+      }
+    } finally {
+      setSavingPassword(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#07090e] text-gray-100 flex flex-col">
       <Navbar />
@@ -143,7 +283,7 @@ export const ProfilePage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                  ชื่อผู้เล่น (Username){" "}
+                  ชื่อผู้เล่น{" "}
                   <span className="text-amber-400">*</span>
                 </label>
                 <div className="relative">
@@ -198,6 +338,77 @@ export const ProfilePage: React.FC = () => {
 
         <div className="rounded-3xl bg-[#0e1422] border border-white/[0.1] p-6 sm:p-7 shadow-xl">
           <div className="flex items-center gap-2.5 mb-4">
+            <KeyRound className="w-5 h-5 text-amber-400" />
+            <div>
+              <h2 className="text-lg font-bold text-white">เปลี่ยนรหัสผ่าน</h2>
+              <p className="text-xs text-gray-400">
+                ตั้งรหัสผ่านใหม่สำหรับบัญชีของคุณ (อย่างน้อย 6 ตัวอักษร)
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handlePasswordSubmit} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                  รหัสผ่านใหม่ <span className="text-amber-400">*</span>
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-gray-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="อย่างน้อย 6 ตัวอักษร"
+                    className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#070a12] border border-white/10 text-white text-sm focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                  ยืนยันรหัสผ่านใหม่ <span className="text-amber-400">*</span>
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-gray-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    placeholder="กรอกรหัสผ่านใหม่อีกครั้ง"
+                    className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-[#070a12] border border-white/10 text-white text-sm focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-1">
+              <button
+                type="submit"
+                disabled={savingPassword}
+                className="px-5 py-2.5 rounded-xl bg-white/[0.08] hover:bg-white/15 border border-white/15 text-white font-bold text-xs sm:text-sm flex items-center gap-2 transition-all active:scale-95 disabled:opacity-50 cursor-pointer"
+              >
+                {savingPassword ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <KeyRound className="w-4 h-4 text-amber-400" />
+                )}
+                <span>
+                  {savingPassword ? "กำลังเปลี่ยนรหัสผ่าน..." : "บันทึกรหัสผ่านใหม่"}
+                </span>
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div className="rounded-3xl bg-[#0e1422] border border-white/[0.1] p-6 sm:p-7 shadow-xl">
+          <div className="flex items-center gap-2.5 mb-4">
             <Trophy className="w-5 h-5 text-amber-400" />
             <h2 className="text-lg font-bold text-white">
               ประวัติการสมัครและการแข่งขันของฉัน
@@ -225,6 +436,16 @@ export const ProfilePage: React.FC = () => {
               {history.map((item) => {
                 const isPending = item.registration_status === "pending";
                 const tourney = item.tournaments;
+                const rankInfo = ranksByPlayerId[item.id];
+                const rankBadgeClass =
+                  rankInfo?.rank === 1
+                    ? "bg-amber-500/20 text-amber-300 border-amber-400/40"
+                    : rankInfo?.rank === 2
+                      ? "bg-slate-400/20 text-slate-200 border-slate-400/40"
+                      : rankInfo?.rank === 3
+                        ? "bg-orange-500/20 text-orange-300 border-orange-400/40"
+                        : "bg-emerald-500/15 text-emerald-300 border-emerald-500/30";
+
                 return (
                   <Link
                     key={item.id}
@@ -247,10 +468,23 @@ export const ProfilePage: React.FC = () => {
                               <Clock className="w-3 h-3" />
                               รออนุมัติจากแอดมิน
                             </span>
+                          ) : rankInfo ? (
+                            <span
+                              className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full border font-bold ${rankBadgeClass}`}
+                            >
+                              <Trophy className="w-3 h-3" />
+                              อันดับที่ {rankInfo.rank}
+                              {tourney?.status === "ongoing" && " (กำลังแข่ง)"}
+                            </span>
+                          ) : tourney?.status === "ongoing" ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30 font-semibold">
+                              <Clock className="w-3 h-3" />
+                              กำลังแข่งขัน
+                            </span>
                           ) : (
                             <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold">
                               <CheckCircle2 className="w-3 h-3" />
-                              อนุมัติแล้ว · 🍀 #{item.lucky_draw_number ?? "-"}
+                              อนุมัติแล้ว · รอเริ่มการแข่งขัน
                             </span>
                           )}
                         </div>

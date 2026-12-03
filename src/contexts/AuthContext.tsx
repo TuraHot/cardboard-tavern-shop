@@ -29,6 +29,7 @@ export interface AuthContextValue {
   isAdmin: boolean;
   isSuperAdmin: boolean;
   loading: boolean;
+  isPasswordRecovery: boolean;
   isTimeoutWarningOpen: boolean;
   secondsRemaining: number;
   logoutReason: string | null;
@@ -39,6 +40,8 @@ export interface AuthContextValue {
     username: string,
   ) => Promise<{ needsEmailConfirmation: boolean }>;
   resendConfirmationEmail: (email: string) => Promise<void>;
+  sendPasswordResetEmail: (email: string) => Promise<void>;
+  updatePassword: (newPassword: string) => Promise<void>;
   updateProfile: (patch: { username: string; phone?: string | null }) => Promise<Profile>;
   refreshProfile: () => Promise<void>;
   signOut: (reason?: string) => Promise<void>;
@@ -96,6 +99,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
 
   const [isTimeoutWarningOpen, setIsTimeoutWarningOpen] = useState(false);
   const [secondsRemaining, setSecondsRemaining] = useState(60);
@@ -226,6 +230,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     if (error) throw error;
   }, []);
 
+  const sendPasswordResetEmail = useCallback(async (email: string) => {
+    const redirectTo =
+      typeof window !== "undefined"
+        ? `${window.location.origin}/reset-password`
+        : undefined;
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo,
+    });
+    if (error) throw error;
+  }, []);
+
+  const updatePassword = useCallback(async (newPassword: string) => {
+    const { error } = await supabase.auth.updateUser({
+      password: newPassword,
+    });
+    if (error) throw error;
+    setIsPasswordRecovery(false);
+  }, []);
+
   const updateProfile = useCallback(
     async (patch: {
       username: string;
@@ -268,9 +291,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   // Listen to Supabase auth state change
   useEffect(() => {
     const { data: listener } = supabase.auth.onAuthStateChange(
-      (_event, newSession) => {
+      (event, newSession) => {
         setSession(newSession);
         setLoading(false);
+
+        if (event === "PASSWORD_RECOVERY") {
+          setIsPasswordRecovery(true);
+          recordActivity();
+        } else if (event === "SIGNED_OUT" || !newSession) {
+          setIsPasswordRecovery(false);
+        }
 
         if (newSession?.user) {
           const existingLastActive = localStorage.getItem(CB_LAST_ACTIVE_KEY);
@@ -290,6 +320,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   useEffect(() => {
     if (loading) return;
     if (!session?.user || !checkIsAdmin(session.user)) return;
+    if (
+      isPasswordRecovery ||
+      (typeof window !== "undefined" &&
+        window.location.pathname === "/reset-password")
+    ) {
+      return;
+    }
 
     const rememberMe = localStorage.getItem(CB_REMEMBER_ME_KEY);
     if (rememberMe === "false" && !hasSessionCookie()) {
@@ -301,7 +338,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     if (Date.now() - lastActive >= IDLE_TIMEOUT_MS) {
       signOut("idle_timeout");
     }
-  }, [loading, session, signOut]);
+  }, [loading, session, signOut, isPasswordRecovery]);
 
   const isWarningOpenRef = useRef(isTimeoutWarningOpen);
   useEffect(() => {
@@ -402,12 +439,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       isAdmin: checkIsAdmin(user),
       isSuperAdmin: checkIsSuperAdmin(user),
       loading,
+      isPasswordRecovery,
       isTimeoutWarningOpen,
       secondsRemaining,
       logoutReason,
       signIn,
       signUp,
       resendConfirmationEmail,
+      sendPasswordResetEmail,
+      updatePassword,
       updateProfile,
       refreshProfile,
       signOut,
@@ -418,12 +458,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     session,
     profile,
     loading,
+    isPasswordRecovery,
     isTimeoutWarningOpen,
     secondsRemaining,
     logoutReason,
     signIn,
     signUp,
     resendConfirmationEmail,
+    sendPasswordResetEmail,
+    updatePassword,
     updateProfile,
     refreshProfile,
     signOut,

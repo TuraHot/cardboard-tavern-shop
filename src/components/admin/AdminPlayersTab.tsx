@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Player, Tournament } from '../../types';
 import { NationBadge } from '../NationBadge';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 
 interface AdminPlayersTabProps {
   tournament: Tournament;
@@ -48,6 +49,17 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
 }) => {
   const maxPlayers = tournament.max_players || 20;
   const isAtCapacity = players.length >= maxPlayers;
+  const [isPendingModalOpen, setIsPendingModalOpen] = useState(false);
+
+  useEscapeKey(isPendingModalOpen && !processingPlayerId, () =>
+    setIsPendingModalOpen(false),
+  );
+
+  useEffect(() => {
+    if (pendingPlayers.length === 0 && isPendingModalOpen) {
+      setIsPendingModalOpen(false);
+    }
+  }, [pendingPlayers.length, isPendingModalOpen]);
 
   return (
     <div className="space-y-6">
@@ -87,7 +99,22 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {pendingPlayers.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setIsPendingModalOpen(true)}
+              className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-500/35 font-bold text-xs sm:text-sm flex items-center gap-1.5 transition-all shadow-sm cursor-pointer"
+              title={`คำขอสมัครรออนุมัติ (${pendingPlayers.length})`}
+            >
+              <Clock className="w-4 h-4 text-amber-400" />
+              <span>อนุมัติผู้เล่น</span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-400 text-gray-950 font-black font-mono">
+                {pendingPlayers.length}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onOpenBossManager}
@@ -95,7 +122,7 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
             title="จัดการฐานข้อมูลแวนการ์ดหลัก"
           >
             <Shield className="w-4 h-4 text-amber-400" />
-            <span>จัดการหน้าแวนการ์ดหลัก</span>
+            <span>แวนการ์ดหลัก</span>
             {bossesCount > 0 && (
               <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono">
                 {bossesCount}
@@ -128,68 +155,6 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
           )}
         </div>
       </div>
-
-      {pendingPlayers.length > 0 && (
-        <div className="rounded-2xl border border-amber-500/30 bg-amber-950/20 p-4 sm:p-5 space-y-3 shadow-lg">
-          <div className="flex items-center justify-between flex-wrap gap-2">
-            <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-amber-400" />
-              <h4 className="text-sm font-bold text-amber-200">
-                คำขอสมัครรออนุมัติ ({pendingPlayers.length})
-              </h4>
-            </div>
-            {isAtCapacity && (
-              <span className="text-[11px] text-rose-300 font-medium">
-                โควต้าผู้เล่นเต็มแล้ว ({players.length}/{maxPlayers})
-              </span>
-            )}
-          </div>
-
-          <div className="divide-y divide-white/[0.06] rounded-xl bg-black/30 border border-white/[0.06] overflow-hidden">
-            {pendingPlayers.map((p) => {
-              const isProcessing = processingPlayerId === p.id;
-              return (
-                <div
-                  key={p.id}
-                  className="p-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                >
-                  <div className="flex items-center gap-3 flex-wrap">
-                    <span className="font-bold text-white text-sm">
-                      {p.name}
-                    </span>
-                    <NationBadge
-                      nation={p.nation}
-                      deckBoss={p.deck_boss}
-                      format={tournament.format}
-                      size="sm"
-                    />
-                  </div>
-                  <div className="flex items-center gap-2 self-end sm:self-auto">
-                    <button
-                      type="button"
-                      disabled={isProcessing || isAtCapacity}
-                      onClick={() => onApprovePlayer(p)}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center gap-1 transition-all"
-                    >
-                      <Check className="w-3.5 h-3.5" />
-                      <span>อนุมัติ</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isProcessing}
-                      onClick={() => onRejectPlayer(p)}
-                      className="px-3 py-1.5 rounded-lg bg-rose-950/70 hover:bg-rose-900/80 disabled:opacity-50 disabled:cursor-not-allowed text-rose-200 border border-rose-500/30 text-xs font-bold flex items-center gap-1 transition-all"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                      <span>ปฏิเสธ</span>
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
 
       <div className="rounded-2xl border border-white/[0.08] bg-[#0c121e]/90 overflow-hidden shadow-xl tcg-card">
         <div className="overflow-x-auto">
@@ -295,6 +260,100 @@ export const AdminPlayersTab: React.FC<AdminPlayersTabProps> = ({
           </table>
         </div>
       </div>
+
+      {/* Modal: คำขอสมัครรออนุมัติ */}
+      {isPendingModalOpen && pendingPlayers.length > 0 && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+          onClick={() => !processingPlayerId && setIsPendingModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="คำขอสมัครรออนุมัติ"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl rounded-3xl bg-[#0e1422] border border-amber-500/30 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.95)] overflow-hidden flex flex-col max-h-[85vh]"
+          >
+            {/* Modal Header */}
+            <div className="px-5 py-4 border-b border-white/[0.08] bg-[#0a0f1a] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-300 shrink-0">
+                  <Clock className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="text-sm sm:text-base font-bold text-white">
+                    คำขอสมัครรออนุมัติ ({pendingPlayers.length})
+                  </h4>
+                  <p className="text-[11px] text-gray-400">
+                    อนุมัติแล้ว {players.length}/{maxPlayers} คน
+                    {isAtCapacity && (
+                      <span className="ml-2 text-rose-300 font-semibold">
+                        · โควต้าเต็มแล้ว
+                      </span>
+                    )}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={Boolean(processingPlayerId)}
+                onClick={() => setIsPendingModalOpen(false)}
+                aria-label="ปิดหน้าต่าง"
+                className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-4 sm:p-5 overflow-y-auto">
+              <div className="divide-y divide-white/[0.06] rounded-2xl bg-black/35 border border-white/[0.06] overflow-hidden">
+                {pendingPlayers.map((p) => {
+                  const isProcessing = processingPlayerId === p.id;
+                  return (
+                    <div
+                      key={p.id}
+                      className="p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 flex-wrap">
+                        <span className="font-bold text-white text-sm">
+                          {p.name}
+                        </span>
+                        <NationBadge
+                          nation={p.nation}
+                          deckBoss={p.deck_boss}
+                          format={tournament.format}
+                          size="sm"
+                        />
+                      </div>
+                      <div className="flex items-center gap-2 self-end sm:self-auto">
+                        <button
+                          type="button"
+                          disabled={isProcessing || isAtCapacity}
+                          onClick={() => onApprovePlayer(p)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center gap-1 transition-all cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>อนุมัติ</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isProcessing}
+                          onClick={() => onRejectPlayer(p)}
+                          className="px-3 py-1.5 rounded-lg bg-rose-950/70 hover:bg-rose-900/80 disabled:opacity-50 disabled:cursor-not-allowed text-rose-200 border border-rose-500/30 text-xs font-bold flex items-center gap-1 transition-all cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>ปฏิเสธ</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
