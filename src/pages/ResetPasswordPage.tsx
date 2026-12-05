@@ -1,10 +1,9 @@
 import React, { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
   KeyRound,
   Lock,
   Loader2,
-  CheckCircle2,
   AlertTriangle,
   ArrowLeft,
 } from "lucide-react";
@@ -43,6 +42,7 @@ function getUrlRecoveryError(): string | null {
 }
 
 export const ResetPasswordPage: React.FC = () => {
+  const navigate = useNavigate();
   const { session, loading, updatePassword, signOut } = useAuth();
   const toast = useToast();
 
@@ -50,7 +50,6 @@ export const ResetPasswordPage: React.FC = () => {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [completed, setCompleted] = useState(false);
 
   const urlError = useMemo(() => getUrlRecoveryError(), []);
 
@@ -75,9 +74,9 @@ export const ResetPasswordPage: React.FC = () => {
     setSubmitting(true);
     try {
       await updatePassword(newPassword);
-      toast.success("ตั้งรหัสผ่านใหม่เรียบร้อยแล้ว");
-      setCompleted(true);
-      await signOut();
+      await signOut("password_changed");
+      toast.success("เปลี่ยนรหัสผ่านสำเร็จ กรุณาเข้าสู่ระบบด้วยรหัสผ่านใหม่");
+      navigate("/login", { replace: true });
     } catch (err: unknown) {
       const msg = getErrorMessage(err, "ไม่สามารถตั้งรหัสผ่านใหม่ได้");
       if (msg.toLowerCase().includes("different from the old password")) {
@@ -96,29 +95,7 @@ export const ResetPasswordPage: React.FC = () => {
 
       <main className="flex-1 flex items-center justify-center px-4 py-12">
         <div className="w-full max-w-md rounded-3xl bg-[#0e1422] border border-white/[0.1] shadow-[0_25px_60px_-15px_rgba(0,0,0,0.9)] p-7 sm:p-8">
-          {completed ? (
-            <div className="text-center space-y-5">
-              <div className="w-14 h-14 mx-auto rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-300 shadow-[0_0_25px_rgba(16,185,129,0.2)]">
-                <CheckCircle2 className="w-7 h-7" />
-              </div>
-
-              <div>
-                <h1 className="text-xl font-black text-white mb-2">
-                  ตั้งรหัสผ่านใหม่เรียบร้อยแล้ว
-                </h1>
-                <p className="text-xs sm:text-sm text-gray-300 leading-relaxed">
-                  คุณสามารถเข้าสู่ระบบด้วยรหัสผ่านใหม่ได้ทันที
-                </p>
-              </div>
-
-              <Link
-                to="/login"
-                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-gray-950 font-black text-sm shadow-md inline-flex items-center justify-center transition-all active:scale-95"
-              >
-                ไปหน้าเข้าสู่ระบบ
-              </Link>
-            </div>
-          ) : urlError || !session ? (
+          {urlError || !session ? (
             <div className="text-center space-y-5">
               <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center text-rose-300">
                 <AlertTriangle className="w-7 h-7" />

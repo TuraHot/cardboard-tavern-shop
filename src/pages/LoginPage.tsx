@@ -396,19 +396,33 @@ export const LoginPage: React.FC = () => {
           {logoutReason && (
             <div
               className={`mb-5 p-3.5 rounded-xl border flex items-start gap-3 text-xs leading-relaxed transition-all ${
-                logoutReason === "idle_timeout"
-                  ? "bg-amber-950/40 border-amber-500/30 text-amber-200"
-                  : "bg-slate-900 border-white/15 text-gray-200"
+                logoutReason === "password_changed"
+                  ? "bg-emerald-950/40 border-emerald-500/35 text-emerald-200"
+                  : logoutReason === "idle_timeout"
+                    ? "bg-amber-950/40 border-amber-500/30 text-amber-200"
+                    : "bg-slate-900 border-white/15 text-gray-200"
               }`}
             >
               <div className="mt-0.5 shrink-0">
-                {logoutReason === "idle_timeout" ? (
+                {logoutReason === "password_changed" ? (
+                  <KeyRound className="w-4 h-4 text-emerald-400" />
+                ) : logoutReason === "idle_timeout" ? (
                   <Clock className="w-4 h-4 text-amber-400" />
                 ) : (
                   <Shield className="w-4 h-4 text-cyan-400" />
                 )}
               </div>
               <div className="flex-1">
+                {logoutReason === "password_changed" && (
+                  <>
+                    <p className="font-bold text-emerald-300">
+                      เปลี่ยนรหัสผ่านสำเร็จแล้ว
+                    </p>
+                    <p className="text-[11px] text-emerald-200/80 mt-0.5">
+                      ระบบได้ออกจากระบบเพื่อความปลอดภัย กรุณาเข้าสู่ระบบอีกครั้งด้วยรหัสผ่านใหม่
+                    </p>
+                  </>
+                )}
                 {logoutReason === "idle_timeout" && (
                   <>
                     <p className="font-bold text-amber-300">
@@ -430,7 +444,8 @@ export const LoginPage: React.FC = () => {
                     </p>
                   </>
                 )}
-                {logoutReason !== "idle_timeout" &&
+                {logoutReason !== "password_changed" &&
+                  logoutReason !== "idle_timeout" &&
                   logoutReason !== "browser_closed" && (
                     <p>เซสชันสิ้นสุดลง กรุณาเข้าสู่ระบบใหม่</p>
                   )}
